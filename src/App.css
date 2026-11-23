@@ -666,6 +666,31 @@ textarea {
   margin-bottom: 0.5rem;
 }
 
+.add-form .email-lookup-note {
+  font-size: 0.85rem;
+  color: #555;
+  margin: -0.25rem 0 0.5rem;
+}
+
+.add-form .email-lookup-note.found {
+  background: #eef7f0;
+  border: 1px solid #38a169;
+  border-radius: 6px;
+  padding: 0.5rem 0.6rem;
+  color: #22543d;
+  margin-top: 0;
+}
+
+.invite-pending-pill {
+  display: inline-block;
+  font-size: 0.75rem;
+  background: #fefcbf;
+  color: #744210;
+  border: 1px solid #d69e2e;
+  border-radius: 10px;
+  padding: 2px 8px;
+}
+
 .add-form input:focus {
   outline: none;
   border-color: var(--color-primary);

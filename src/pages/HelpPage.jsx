@@ -266,6 +266,7 @@ export default function HelpPage() {
         <ul style={ulStyle}>
           <li>Click <strong>"+ Add Counselee"</strong> in the My Counselees section</li>
           <li>Enter their name and email — they'll receive an invite to create their account</li>
+          <li><strong>Already have an account?</strong> When you type their email the app recognizes it: no password needed, the button changes to <strong>Send</strong>. They'll see a request on their dashboard; once they tap <strong>Accept</strong>, their current homework (with its history) comes over to you and you can edit it. Until then their card says "Waiting for them to accept"</li>
           <li>You can also add counselees without an email (offline tracking) and activate their login later</li>
         </ul>
 
@@ -305,6 +306,7 @@ export default function HelpPage() {
           <li>Your counselor will send you an invite email with a link to create your account</li>
           <li>Once you sign up, you'll be automatically linked to your counselor</li>
           <li>You can also sign up on your own and use the app independently for personal growth — no counselor required</li>
+          <li>Already using the app on your own? Your counselor can send you a request. Tap <strong>Accept</strong> and your current homework and its history move under your counselor, who can then edit it</li>
         </ul>
       </div>
 

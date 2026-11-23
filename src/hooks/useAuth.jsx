@@ -3,6 +3,16 @@ import { auth, db } from '../config/firebase';
 import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { setDayTimezone } from '../utils/homeworkHelpers';
+import { shouldPromptExistingUser } from '../../api/_lib/counselorInvite.js';
+
+// The invite link's `name` is the COUNSELEE's name — look up who is actually asking.
+async function counselorNameOf(counselorId) {
+  try {
+    const cDoc = await getDoc(doc(db, 'users', counselorId));
+    if (cDoc.exists()) return cDoc.data().name || cDoc.data().email || '';
+  } catch (e) { /* name is cosmetic; prompt still works without it */ }
+  return '';
+}
 
 const AuthContext = createContext();
 
@@ -23,6 +33,16 @@ export function AuthProvider({ children }) {
         if (profileDoc.exists()) {
           setDayTimezone(profileDoc.data().timezone || null);  // anchor day math to home tz (travel-proof)
           setUserProfile(profileDoc.data());
+          // 11/23: someone who ALREADY has an account can now be sent a counselor
+          // request ("Send" on + Counselee). Only links stamped `invitedAt` count, and
+          // never for someone who already has a counselor.
+          try {
+            const emailKey = (firebaseUser.email || '').toLowerCase().replace(/[.]/g, '_');
+            const linkDoc = emailKey ? await getDoc(doc(db, 'counseleeLinks', emailKey)) : null;
+            if (linkDoc?.exists() && shouldPromptExistingUser(linkDoc.data(), firebaseUser.uid, profileDoc.data())) {
+              setPendingCounselorInvite({ counselorId: linkDoc.data().counselorId, counselorName: await counselorNameOf(linkDoc.data().counselorId) });
+            }
+          } catch (e) { /* the prompt is optional — never block sign-in on it */ }
         } else {
           // No profile yet — check whether someone has invited this email to be their counselee.
           //
@@ -101,8 +121,19 @@ export function AuthProvider({ children }) {
     setPendingCounselorInvite(null);
   };
 
-  // Declining just dismisses the prompt; no relationship is created.
-  const declineCounselorInvite = () => setPendingCounselorInvite(null);
+  // Declining removes the request (server-side) so it doesn't come back every sign-in,
+  // and the counselor's card shows it was declined. No relationship is created.
+  const declineCounselorInvite = async () => {
+    setPendingCounselorInvite(null);
+    try {
+      const idToken = await auth.currentUser.getIdToken();
+      await fetch('/api/create-user', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({ action: 'decline-counselor-invite' })
+      });
+    } catch (e) { /* worst case the prompt shows again next sign-in */ }
+  };
 
   const value = {
     user,

@@ -1,5 +1,6 @@
 import admin from 'firebase-admin';
 import { Resend } from 'resend';
+import { emailKey, isLikelyEmail, copySelfData } from './_lib/counselorInvite.js';
 
 // Initialize Firebase Admin if not already done
 if (!admin.apps.length) {
@@ -193,6 +194,11 @@ async function handleAcceptCounselorInvite(req, res) {
       return res.status(409).json({ error: 'That invite already belongs to another account' });
     }
 
+    const me = await db.collection('users').doc(decoded.uid).get();
+    if (me.exists && me.data().counselorId && me.data().counselorId !== counselorId) {
+      return res.status(409).json({ error: 'You already have a counselor' });
+    }
+
     // Bind — these privileged fields are set ONLY here, server-side, after consent.
     await db.collection('users').doc(decoded.uid).set({
       role: 'counselee',
@@ -201,12 +207,135 @@ async function handleAcceptCounselorInvite(req, res) {
       approved: true,
     }, { merge: true });
 
-    if (!rec.data().uid) await recRef.update({ uid: decoded.uid });
+    await recRef.update({ uid: decoded.uid, invitePending: false, inviteAcceptedAt: admin.firestore.FieldValue.serverTimestamp() });
 
-    return res.status(200).json({ success: true, counselorId });
+    // Existing self-managed user (11/23): bring their homework + history along so the
+    // counselor can see and edit it. Copy, not move — originals stay as a backup.
+    let migration = { skipped: 'self-counselor', copied: 0 };
+    if (counselorId !== decoded.uid) {
+      try {
+        migration = await copySelfData(db, decoded.uid, `counselors/${counselorId}/counselees/${counseleeDocId}`);
+      } catch (e) {
+        // Binding already succeeded; a failed copy must not strand the user. Log loudly.
+        console.error('accept-counselor-invite copy error:', e.message);
+        migration = { skipped: 'copy-failed', copied: 0 };
+      }
+    }
+
+    return res.status(200).json({ success: true, counselorId, migration });
   } catch (error) {
     console.error('accept-counselor-invite error:', error.message);
     return res.status(500).json({ error: 'Failed to accept invite' });
+  }
+}
+
+/** Shared: verify the bearer token, return decoded token or send 401. */
+async function verifyCaller(req, res) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader?.startsWith('Bearer ')) { res.status(401).json({ error: 'Unauthorized' }); return null; }
+  try { return await admin.auth().verifyIdToken(authHeader.split('Bearer ')[1]); }
+  catch (e) { res.status(401).json({ error: 'Invalid token' }); return null; }
+}
+
+/**
+ * "+ Counselee" email box (11/23): does this email already have an account?
+ * Name is only revealed to counselors, so a random signed-in user can't use this to
+ * look people up by email.
+ */
+async function handleLookupEmail(req, res) {
+  const decoded = await verifyCaller(req, res); if (!decoded) return;
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (!isLikelyEmail(email)) return res.status(200).json({ exists: false });
+  try {
+    let target;
+    try { target = await admin.auth().getUserByEmail(email); }
+    catch (e) { if (e.code === 'auth/user-not-found') return res.status(200).json({ exists: false }); throw e; }
+    if (target.uid === decoded.uid) return res.status(200).json({ exists: true, isSelf: true });
+
+    const db = admin.firestore();
+    const [caller, prof] = await Promise.all([
+      db.collection('users').doc(decoded.uid).get(),
+      db.collection('users').doc(target.uid).get(),
+    ]);
+    const p = prof.exists ? prof.data() : {};
+    const isCounselor = caller.exists && (caller.data().isCounselor || caller.data().isSuperAdmin);
+    return res.status(200).json({
+      exists: true,
+      name: isCounselor ? (p.name || target.displayName || '') : undefined,
+      alreadyYours: p.counselorId === decoded.uid,
+      hasOtherCounselor: !!p.counselorId && p.counselorId !== decoded.uid,
+    });
+  } catch (error) {
+    console.error('lookup-email error:', error.message);
+    return res.status(500).json({ error: 'Lookup failed' });
+  }
+}
+
+/**
+ * "Send" (11/23): invite an EXISTING account. The client has just created the
+ * counselee record (email, no uid, invitePending). We verify the caller owns it and
+ * write the counseleeLink with `invitedAt` — that stamp is what makes the person's
+ * dashboard show the Accept prompt. Nothing is bound until they accept.
+ */
+async function handleInviteExisting(req, res) {
+  const decoded = await verifyCaller(req, res); if (!decoded) return;
+  const { counseleeDocId } = req.body || {};
+  if (!counseleeDocId) return res.status(400).json({ error: 'Missing counseleeDocId' });
+  try {
+    const db = admin.firestore();
+    const recRef = db.doc(`counselors/${decoded.uid}/counselees/${counseleeDocId}`);
+    const rec = await recRef.get();
+    if (!rec.exists) return res.status(403).json({ error: 'Not your counselee record' });
+    const email = String(rec.data().email || '').trim().toLowerCase();
+    if (!isLikelyEmail(email)) return res.status(400).json({ error: 'That counselee has no email' });
+    if (rec.data().uid) return res.status(409).json({ error: 'Already connected' });
+
+    let target;
+    try { target = await admin.auth().getUserByEmail(email); }
+    catch (e) { return res.status(404).json({ error: 'No account with that email' }); }
+    const prof = await db.collection('users').doc(target.uid).get();
+    if (prof.exists && prof.data().counselorId) {
+      return res.status(409).json({ error: prof.data().counselorId === decoded.uid ? 'Already your counselee' : 'They already have a counselor' });
+    }
+
+    await db.collection('counseleeLinks').doc(emailKey(email)).set({
+      counselorId: decoded.uid,
+      counseleeDocId,
+      email,
+      name: rec.data().name || '',
+      invitedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    await recRef.update({ invitePending: true, inviteSentAt: admin.firestore.FieldValue.serverTimestamp() });
+    return res.status(200).json({ success: true });
+  } catch (error) {
+    console.error('invite-existing error:', error.message);
+    return res.status(500).json({ error: 'Failed to send the request' });
+  }
+}
+
+/** The invitee says no: remove the link so the prompt stops, flag the counselor's record. */
+async function handleDeclineCounselorInvite(req, res) {
+  const decoded = await verifyCaller(req, res); if (!decoded) return;
+  const email = (decoded.email || '').toLowerCase();
+  if (!email) return res.status(400).json({ error: 'No email on account' });
+  try {
+    const db = admin.firestore();
+    const linkRef = db.collection('counseleeLinks').doc(emailKey(email));
+    const link = await linkRef.get();
+    if (!link.exists) return res.status(200).json({ success: true });
+    const { counselorId, counseleeDocId } = link.data();
+    if (counselorId && counseleeDocId) {
+      const recRef = db.doc(`counselors/${counselorId}/counselees/${counseleeDocId}`);
+      const rec = await recRef.get();
+      if (rec.exists && !rec.data().uid) {
+        await recRef.update({ invitePending: false, inviteDeclinedAt: admin.firestore.FieldValue.serverTimestamp() });
+      }
+    }
+    await linkRef.delete();
+    return res.status(200).json({ success: true });
+  } catch (error) {
+    console.error('decline-counselor-invite error:', error.message);
+    return res.status(500).json({ error: 'Failed to decline' });
   }
 }
 
@@ -233,6 +362,9 @@ export default async function handler(req, res) {
   if (req.body?.action === 'accept-counselor-invite') {
     return handleAcceptCounselorInvite(req, res);
   }
+  if (req.body?.action === 'lookup-email') return handleLookupEmail(req, res);
+  if (req.body?.action === 'invite-existing') return handleInviteExisting(req, res);
+  if (req.body?.action === 'decline-counselor-invite') return handleDeclineCounselorInvite(req, res);
 
   const { email, password, counselorId, name } = req.body;
 

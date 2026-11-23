@@ -29,6 +29,7 @@ import VacationBanner from '../components/VacationBanner';
 import OnboardingModal from '../components/OnboardingModal';
 import PrayerRequestsTile from '../components/PrayerRequestsTile';
 import PrayerRequestPage from '../components/PrayerRequestPage';
+import { isLikelyEmail } from '../../api/_lib/counselorInvite.js';
 
 // Helper to read/write URL params for state persistence
 const getUrlParams = () => new URLSearchParams(window.location.search);
@@ -109,6 +110,9 @@ export default function UnifiedDashboard() {
   const [showAddMenu, setShowAddMenu] = useState(false);
   const [newCounselee, setNewCounselee] = useState({ name: '', email: '', phone: '', password: '' });
   const [formError, setFormError] = useState('');
+  // + Counselee email box: does this person already have an account? (11/23)
+  // { status: 'idle' | 'checking' | 'found' | 'none', name, alreadyYours, hasOtherCounselor, isSelf }
+  const [emailLookup, setEmailLookup] = useState({ status: 'idle' });
   const [formLoading, setFormLoading] = useState(false);
   const [showActivateForm, setShowActivateForm] = useState(false);
   const [activateEmail, setActivateEmail] = useState('');
@@ -1497,8 +1501,87 @@ export default function UnifiedDashboard() {
 
   // ========== COUNSELEE SECTION HANDLERS ==========
 
+  // Recognize an existing account as the counselor types the email (debounced).
+  useEffect(() => {
+    const email = newCounselee.email.trim();
+    if (!showAddForm || !isLikelyEmail(email)) { setEmailLookup({ status: 'idle' }); return; }
+    let cancelled = false;
+    setEmailLookup({ status: 'checking' });
+    const t = setTimeout(async () => {
+      try {
+        const idToken = await auth.currentUser.getIdToken();
+        const r = await fetch('/api/create-user', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${idToken}` },
+          body: JSON.stringify({ action: 'lookup-email', email })
+        });
+        const data = await r.json();
+        if (cancelled) return;
+        if (!r.ok) { setEmailLookup({ status: 'idle' }); return; }
+        setEmailLookup(data.exists ? { status: 'found', ...data } : { status: 'none' });
+        if (data.exists && data.name) {
+          setNewCounselee(prev => (prev.name.trim() ? prev : { ...prev, name: data.name }));
+        }
+      } catch (err) {
+        if (!cancelled) setEmailLookup({ status: 'idle' });
+      }
+    }, 500);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [newCounselee.email, showAddForm]);
+
+  // "Send": the email belongs to an existing account — create the card, then ask
+  // the server to send the request. Nothing is connected until they Accept.
+  const handleSendCounselorRequest = async () => {
+    if (emailLookup.isSelf) { setFormError("That's your own account."); return; }
+    if (emailLookup.alreadyYours) { setFormError('They are already your counselee.'); return; }
+    if (emailLookup.hasOtherCounselor) { setFormError('They already have a counselor.'); return; }
+    const name = newCounselee.name.trim() || emailLookup.name || newCounselee.email.trim();
+    setFormError('');
+    setFormLoading(true);
+    let counseleeRef = null;
+    try {
+      const defaultSchedule = {};
+      ['monday','tuesday','wednesday','thursday','friday','saturday','sunday'].forEach(day => {
+        defaultSchedule[day] = { slot1: '09:00', slot2: '15:00', slot3: '20:00' };
+      });
+      counseleeRef = await addDoc(collection(db, `counselors/${user.uid}/counselees`), {
+        name,
+        email: newCounselee.email.trim().toLowerCase(),
+        phone: newCounselee.phone,
+        status: 'active',
+        currentStreak: 0,
+        createdAt: serverTimestamp(),
+        emailReminders: false,
+        smsReminders: false,
+        reminderSchedule: defaultSchedule,
+        invitePending: true
+      });
+      const idToken = await auth.currentUser.getIdToken();
+      const r = await fetch('/api/create-user', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${idToken}` },
+        body: JSON.stringify({ action: 'invite-existing', counseleeDocId: counseleeRef.id })
+      });
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({}));
+        throw new Error(err.error || 'Could not send the request');
+      }
+      setNewCounselee({ name: '', email: '', phone: '', password: '' });
+      setEmailLookup({ status: 'idle' });
+      setShowAddForm(false);
+    } catch (error) {
+      // Don't leave a half-made card behind if the request never went out.
+      if (counseleeRef) { try { await deleteDoc(counseleeRef); } catch (e) { /* ignore */ } }
+      setFormError(error.message);
+    } finally {
+      setFormLoading(false);
+    }
+  };
+
   const handleAddCounselee = async (e) => {
     e.preventDefault();
+    if (emailLookup.status === 'found') return handleSendCounselorRequest();
+    if (emailLookup.status === 'checking') { setFormError('Checking that email — one sec.'); return; }
     if (!newCounselee.name.trim()) {
       setFormError('Name is required');
       return;
@@ -2452,7 +2535,13 @@ export default function UnifiedDashboard() {
             </div>
             <div className="a-contact-actions">
               <button className="add-family-btn" onClick={() => setShowFamilyLinkModal(true)}>+ Link Family</button>
-              {!selectedCounselee.uid && (
+              {!selectedCounselee.uid && selectedCounselee.invitePending && (
+                <span className="invite-pending-pill" title="They already have an account. Connected once they tap Accept.">Waiting for them to accept</span>
+              )}
+              {!selectedCounselee.uid && !selectedCounselee.invitePending && selectedCounselee.inviteDeclinedAt && (
+                <span className="invite-pending-pill" title="They declined the counselor request.">Request declined</span>
+              )}
+              {!selectedCounselee.uid && !selectedCounselee.invitePending && !selectedCounselee.inviteDeclinedAt && (
                 <button className="activate-login-btn" onClick={() => setShowActivateForm(true)}>Activate Login</button>
               )}
               {selectedCounselee.graduated ? (
@@ -2742,8 +2831,9 @@ export default function UnifiedDashboard() {
               <div className="counselor-invite-banner">
                 <p>
                   <strong>{pendingCounselorInvite.counselorName || 'A counselor'}</strong> has invited you
-                  to be their counselee. If you accept, they'll be able to see your homework, journals,
-                  and activity so they can walk alongside you.
+                  to be their counselee. If you accept, your current homework (and its history) will be
+                  editable by your counselor, and they'll be able to see your journals and activity so
+                  they can walk alongside you.
                 </p>
                 {inviteError && <p className="invite-error">{inviteError}</p>}
                 <div className="counselor-invite-actions">
@@ -2760,7 +2850,7 @@ export default function UnifiedDashboard() {
                     {inviteBusy ? 'Accepting…' : 'Accept'}
                   </button>
                   <button className="invite-decline" disabled={inviteBusy} onClick={declineCounselorInvite}>
-                    Not now
+                    Decline
                   </button>
                 </div>
               </div>
@@ -2997,14 +3087,29 @@ export default function UnifiedDashboard() {
               <form className="add-form" onSubmit={handleAddCounselee}>
                 <input type="text" placeholder="Name" value={newCounselee.name} onChange={(e) => setNewCounselee({ ...newCounselee, name: e.target.value })} required />
                 <input type="email" placeholder="Email (optional - skip to add without login)" value={newCounselee.email} onChange={(e) => setNewCounselee({ ...newCounselee, email: e.target.value, password: e.target.value ? newCounselee.password : '' })} />
-                <input type="tel" placeholder="Phone (for SMS)" value={newCounselee.phone} onChange={(e) => setNewCounselee({ ...newCounselee, phone: e.target.value })} />
-                {newCounselee.email.trim() && (
+                {emailLookup.status === 'checking' && <div className="email-lookup-note">Checking for an existing account…</div>}
+                {emailLookup.status === 'found' && (
+                  <div className="email-lookup-note found">
+                    {emailLookup.isSelf ? "That's your own account."
+                      : emailLookup.alreadyYours ? 'Already your counselee.'
+                      : emailLookup.hasOtherCounselor ? 'This person already has a counselor.'
+                      : <>✓ Found an existing account{emailLookup.name ? <> for <strong>{emailLookup.name}</strong></> : ''}. Tap <strong>Send</strong> — they'll get a request to accept, and their current homework comes over to you. No password needed.</>}
+                  </div>
+                )}
+                {emailLookup.status !== 'found' && (
+                  <input type="tel" placeholder="Phone (for SMS)" value={newCounselee.phone} onChange={(e) => setNewCounselee({ ...newCounselee, phone: e.target.value })} />
+                )}
+                {newCounselee.email.trim() && emailLookup.status !== 'found' && (
                   <input type="text" placeholder="Temp Password (min 6 chars)" value={newCounselee.password} onChange={(e) => setNewCounselee({ ...newCounselee, password: e.target.value })} required />
                 )}
                 {formError && <div className="error">{formError}</div>}
                 <div className="form-buttons">
-                  <button type="submit" disabled={formLoading}>{formLoading ? 'Creating...' : 'Add'}</button>
-                  <button type="button" onClick={() => { setShowAddForm(false); setFormError(''); }}>Cancel</button>
+                  <button type="submit" disabled={formLoading || emailLookup.status === 'checking' || (emailLookup.status === 'found' && (emailLookup.isSelf || emailLookup.alreadyYours || emailLookup.hasOtherCounselor))}>
+                    {emailLookup.status === 'found'
+                      ? (formLoading ? 'Sending…' : 'Send')
+                      : (formLoading ? 'Creating...' : 'Add')}
+                  </button>
+                  <button type="button" onClick={() => { setShowAddForm(false); setFormError(''); setEmailLookup({ status: 'idle' }); }}>Cancel</button>
                 </div>
               </form>
             )}
