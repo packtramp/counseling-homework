@@ -283,6 +283,9 @@ export default function HelpPage() {
         <p style={pStyle}>
           Record notes from each counseling session. Both you and your counselee can add notes — helpful for tracking discussion points, action items, and progress over time.
         </p>
+        <p style={pStyle}>
+          <strong>End session:</strong> open a session and tap <strong>End session</strong> when you finish. It stamps the current date and time as the end (and fills the length if you left it blank) and logs it in the activity history. The end time stays editable &mdash; change it in the <strong>Ended</strong> box or clear it with &times;. Read-only partners see the end time but can&apos;t change it.
+        </p>
 
         <h3 style={h3Style}>Partners (Read Only)</h3>
         <p style={pStyle}>

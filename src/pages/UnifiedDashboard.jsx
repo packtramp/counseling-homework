@@ -32,6 +32,7 @@ import PrayerRequestPage from '../components/PrayerRequestPage';
 import { isLikelyEmail } from '../../api/_lib/counselorInvite.js';
 import PartnersPanel from '../components/PartnersPanel';
 import PartnerReadView from '../components/PartnerReadView';
+import { endSessionPatch } from '../utils/sessionEnd';
 
 // Helper to read/write URL params for state persistence
 const getUrlParams = () => new URLSearchParams(window.location.search);
@@ -2146,6 +2147,29 @@ export default function UnifiedDashboard() {
       try { await updateDoc(doc(db, `counselors/${user.uid}/counselees/${session.linkedCounseleeId}/sessions`, session.linkedSessionId), { duration }); } catch (e) { console.error('joint duration sync:', e); }
     }
   };
+  // End session (12/15): stamp now as the end (+ a blank duration), log it; the end time stays editable.
+  const endSessionById = async (session) => {
+    const patch = endSessionPatch(session, new Date());
+    const base = `counselors/${user.uid}/counselees/${selectedCounselee.id}`;
+    await updateDoc(doc(db, `${base}/sessions`, session.id), patch);
+    if (session.isJoint && session.linkedSessionId) {
+      try { await updateDoc(doc(db, `counselors/${user.uid}/counselees/${session.linkedCounseleeId}/sessions`, session.linkedSessionId), patch); } catch (e) { console.error('joint end sync:', e); }
+    }
+    try {
+      await addDoc(collection(db, `${base}/activityLog`), {
+        action: 'session_ended', actor: 'counselor', actorUid: user.uid, actorName: userProfile?.name || 'Counselor',
+        details: `Ended session at ${patch.endedAt.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`,
+        timestamp: serverTimestamp()
+      });
+    } catch (e) { console.error('end session log:', e); }
+  };
+  const changeSessionEndById = async (session, val) => {
+    const endedAt = val ? new Date(val) : null;
+    await updateDoc(doc(db, `counselors/${user.uid}/counselees/${selectedCounselee.id}/sessions`, session.id), { endedAt });
+    if (session.isJoint && session.linkedSessionId) {
+      try { await updateDoc(doc(db, `counselors/${user.uid}/counselees/${session.linkedCounseleeId}/sessions`, session.linkedSessionId), { endedAt }); } catch (e) { console.error('joint end sync:', e); }
+    }
+  };
   const deleteSessionById = async (session) => {
     const isJoint = session.isJoint && session.linkedSessionId;
     if (!window.confirm(isJoint ? 'Delete this joint session? It will be removed from both spouses. This cannot be undone.' : 'Delete this session? This cannot be undone.')) return;
@@ -2504,6 +2528,8 @@ export default function UnifiedDashboard() {
                       onChangeDate={(val) => changeSessionDateById(s, val)}
                       onChangeDuration={(val) => changeSessionDurationById(s, val)}
                       onDelete={() => deleteSessionById(s)}
+                      onEndSession={() => endSessionById(s)}
+                      onChangeEnd={(val) => changeSessionEndById(s, val)}
                       onSaveNotes={(html) => saveSessionNotesById(s, html)}
                     />
                   ))
