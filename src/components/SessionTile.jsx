@@ -22,10 +22,11 @@ function durLabel(min) {
   return h ? `${h}h${r ? String(r).padStart(2, '0') : ''}` : `${r}m`;
 }
 
-// One accordion tile for a single counseling session (counselor-only).
+// One accordion tile for a single counseling session. Counselor: editable. readOnly (a counselor-added
+// partner): no date/duration/delete controls, notes shown read only (or a line saying they aren't shared).
 export default function SessionTile({
   session, notesContent, isOpen, onToggle, hwCount, dateLabel, dateTimeValue,
-  onChangeDate, onChangeDuration, onDelete, onSaveNotes,
+  onChangeDate, onChangeDuration, onDelete, onSaveNotes, readOnly = false,
 }) {
   const topic = firstLine(notesContent);
   const dur = durLabel(session.duration);
@@ -45,7 +46,14 @@ export default function SessionTile({
         </span>
       </button>
 
-      {isOpen && (
+      {isOpen && readOnly && (
+        <div className="session-tile-body">
+          {notesContent
+            ? <RichTextEditor content={notesContent} readOnly={true} />
+            : <p className="empty-list">No notes shared for this session.</p>}
+        </div>
+      )}
+      {isOpen && !readOnly && (
         <div className="session-tile-body">
           <div className="session-tile-controls">
             <label>Date:</label>

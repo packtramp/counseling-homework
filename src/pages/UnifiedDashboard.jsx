@@ -30,6 +30,8 @@ import OnboardingModal from '../components/OnboardingModal';
 import PrayerRequestsTile from '../components/PrayerRequestsTile';
 import PrayerRequestPage from '../components/PrayerRequestPage';
 import { isLikelyEmail } from '../../api/_lib/counselorInvite.js';
+import PartnersPanel from '../components/PartnersPanel';
+import PartnerReadView from '../components/PartnerReadView';
 
 // Helper to read/write URL params for state persistence
 const getUrlParams = () => new URLSearchParams(window.location.search);
@@ -67,6 +69,8 @@ export default function UnifiedDashboard() {
   const [showAccountabilityPartnersModal, setShowAccountabilityPartnersModal] = useState(false);
   const [apModalDefaultTab, setApModalDefaultTab] = useState('view');
   const [selectedWatchedUser, setSelectedWatchedUser] = useState(null); // Currently viewing this person's data
+  const [partnerOf, setPartnerOf] = useState([]); // counselor-added READ-ONLY partner links where I'm the reader
+  const [selectedPartnerLink, setSelectedPartnerLink] = useState(null);
   const [watchedUserProfile, setWatchedUserProfile] = useState(null); // Their user doc (phone, etc.)
   const [watchedUserHomework, setWatchedUserHomework] = useState([]);
   const [watchedUserHeartJournals, setWatchedUserHeartJournals] = useState([]);
@@ -927,6 +931,18 @@ export default function UnifiedDashboard() {
       pnUnsub();
     };
   }, [user, selectedCounselee]);
+
+  // Counselees a counselor has let me READ (counselor-added partner links; rules enforce read-only)
+  useEffect(() => {
+    if (!user?.uid) { setPartnerOf([]); return undefined; }
+    return onSnapshot(query(collection(db, 'partnerLinks'), where('readerUid', '==', user.uid)),
+      (snap) => setPartnerOf(snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.counseleeName).localeCompare(String(b.counseleeName)))),
+      (e) => { console.error('partner links:', e.code); setPartnerOf([]); });
+  }, [user?.uid]);
+  // the counselor removed the link while I was looking -> back to my dashboard
+  useEffect(() => {
+    if (selectedPartnerLink && !partnerOf.some((l) => l.id === selectedPartnerLink.id)) setSelectedPartnerLink(null);
+  }, [partnerOf, selectedPartnerLink]);
 
   // Load watched user's profile doc (phone, etc.)
   useEffect(() => {
@@ -2589,6 +2605,7 @@ export default function UnifiedDashboard() {
               </div>
             </form>
           )}
+          <PartnersPanel counselorId={user.uid} counselorName={userProfile?.name || ''} counselee={selectedCounselee} />
           <FamilyLinkModal isOpen={showFamilyLinkModal} onClose={() => setShowFamilyLinkModal(false)} counselees={counselees} currentCounseleeId={selectedCounselee.id} onLink={handleLinkFamily} onAddCounselee={() => { setSelectedCounselee(null); setShowAddForm(true); }} />
           <div className="b-dashboard-grid">
             <div className="b-dashboard-left">
@@ -2708,6 +2725,12 @@ export default function UnifiedDashboard() {
     );
   }
 
+
+  // Counselor-added partner view (read only)
+  if (selectedPartnerLink) {
+    const live = partnerOf.find((l) => l.id === selectedPartnerLink.id);
+    if (live) return <PartnerReadView link={live} onBack={() => setSelectedPartnerLink(null)} />;
+  }
 
   // Watched user view (read-only accountability view)
   if (selectedWatchedUser) {
@@ -3065,6 +3088,24 @@ export default function UnifiedDashboard() {
 
             {myWatchingUsers.length === 0 && pendingRequests.length === 0 && (
               <p className="empty-state-slim">No accountability partners yet.</p>
+            )}
+
+            {/* Counselees a counselor shared with me — READ ONLY (counselor-added partner) */}
+            {partnerOf.length > 0 && (
+              <>
+                <div className="connected-subheader">READ ONLY — PARTNER</div>
+                <div className="accountability-tiles-row">
+                  {partnerOf.map((l) => (
+                    <div key={l.id} className="accountability-tile partner-tile" onClick={() => setSelectedPartnerLink(l)}>
+                      <div className="accountability-tile-name">{l.counseleeName}</div>
+                      <div className="accountability-tile-info">
+                        <div className="accountability-tile-email">Shared by {l.counselorName}</div>
+                        <div className="accountability-tile-meta"><span className="accountability-tile-status">Homework{l.notes ? ' + session notes' : ''} · read only</span></div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
             )}
 
             {/* Counselees section */}

@@ -11,6 +11,57 @@ service cloud.firestore {
         get(/databases/$(database)/documents/counselors/$(counselorId)/counselees/$(counseleeId)).data.get('uid', '') == request.auth.uid;
     }
 
+    // ── Counselor-added READ-ONLY partners (12/15/26; shapes in src/utils/partnerLinks.js) ──
+    // A link doc partnerLinks/<readerUid>_<counselorId>_<counseleeDocId> lets that reader READ the
+    // counselee's homework + session list, and the counselor's per-session notes (private/s_*) only
+    // when the link says notes:true. Never the Overall Summary, journals, the counselee record, or any
+    // write. The reader's account must be approved (public signups start approved:false). Only the
+    // owning counselor creates / flips notes / deletes a link; deleting it ends access at once.
+    function partnerLinkPath(counselorId, counseleeId) {
+      return /databases/$(database)/documents/partnerLinks/$(request.auth.uid + '_' + counselorId + '_' + counseleeId);
+    }
+    function isReadPartner(counselorId, counseleeId) {
+      return request.auth != null
+        && exists(partnerLinkPath(counselorId, counseleeId))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('approved', true) != false;
+    }
+    function partnerReadsNotes(counselorId, counseleeId) {
+      return isReadPartner(counselorId, counseleeId)
+        && get(partnerLinkPath(counselorId, counseleeId)).data.get('notes', false) == true;
+    }
+    function noUnderscore(s) { return s is string && s.size() > 0 && s.size() <= 128 && !s.matches('.*_.*'); }
+    function shortStr(s, n) { return s is string && s.size() <= n; }
+
+    match /partnerLinks/{linkId} {
+      allow read: if request.auth != null &&
+        (resource.data.counselorId == request.auth.uid || resource.data.get('readerUid', '') == request.auth.uid);
+      allow create: if request.auth != null
+        && request.resource.data.counselorId == request.auth.uid
+        && noUnderscore(request.resource.data.counseleeDocId)
+        && exists(/databases/$(database)/documents/counselors/$(request.auth.uid)/counselees/$(request.resource.data.counseleeDocId))
+        && request.resource.data.notes is bool
+        && shortStr(request.resource.data.readerEmail, 200)
+        && shortStr(request.resource.data.readerName, 120)
+        && shortStr(request.resource.data.counseleeName, 120)
+        && shortStr(request.resource.data.counselorName, 120)
+        && (
+          // ACTIVE: grants access; id is fixed by the reader, the caller (as counselor) and the counselee
+          (request.resource.data.keys().hasOnly(['readerUid', 'readerName', 'readerEmail', 'counselorId', 'counselorName', 'counseleeDocId', 'counseleeName', 'notes', 'createdAt'])
+            && noUnderscore(request.resource.data.readerUid)
+            && request.resource.data.readerUid != request.auth.uid
+            && linkId == request.resource.data.readerUid + '_' + request.auth.uid + '_' + request.resource.data.counseleeDocId)
+          ||
+          // PENDING: an invited email with no account yet; grants nothing (no readerUid)
+          (request.resource.data.keys().hasOnly(['readerName', 'readerEmail', 'counselorId', 'counselorName', 'counseleeDocId', 'counseleeName', 'notes', 'createdAt'])
+            && linkId == 'pending_' + request.auth.uid + '_' + request.resource.data.counseleeDocId + '_' + request.resource.data.readerEmail.lower().replace('[.]', '_'))
+        );
+      // the owning counselor may flip ONLY the notes switch
+      allow update: if request.auth != null && resource.data.counselorId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['notes'])
+        && request.resource.data.notes is bool;
+      allow delete: if request.auth != null && resource.data.counselorId == request.auth.uid;
+    }
+
     match /users/{userId} {
       // Users can read their own profile
       allow read: if request.auth != null && request.auth.uid == userId;
@@ -195,11 +246,16 @@ service cloud.firestore {
     // isTheCounselee — the counselee must never read the counselor's clinical observations.
     match /counselors/{counselorId}/counselees/{counseleeId}/private/{docId} {
       allow read, write: if request.auth != null && request.auth.uid == counselorId;
+      // Read-only partner: per-session notes ONLY (s_<sessionId>), ONLY if the counselor turned notes on
+      // for that partner. 'overall' (Overall Summary & Goals) never matches.
+      allow get: if docId.matches('s_.*') && partnerReadsNotes(counselorId, counseleeId);
     }
 
     // Homework - counselor full access, counselee read + update + create + delete
     match /counselors/{counselorId}/counselees/{counseleeId}/homework/{homeworkId} {
       allow read, write: if request.auth != null && request.auth.uid == counselorId;
+      // Counselor-added read-only partner
+      allow read: if isReadPartner(counselorId, counseleeId);
       allow read, create, update, delete: if request.auth != null &&
         isTheCounselee(counselorId, counseleeId);
       // Accountability partners can read (self-counselor path)
@@ -264,6 +320,8 @@ service cloud.firestore {
     // Session Notes - counselor full access, counselee can read and add their own notes
     match /counselors/{counselorId}/counselees/{counseleeId}/sessions/{sessionId} {
       allow read, write: if request.auth != null && request.auth.uid == counselorId;
+      // Counselor-added read-only partner (dates, end time, duration — the counselor's notes live in private/)
+      allow read: if isReadPartner(counselorId, counseleeId);
       allow read, update: if request.auth != null &&
         isTheCounselee(counselorId, counseleeId);
       // Accountability partners can read (self-counselor path)

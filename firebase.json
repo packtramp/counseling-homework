@@ -19,5 +19,22 @@
         "destination": "/index.html"
       }
     ]
+  },
+  "emulators": {
+    "firestore": {
+      "host": "127.0.0.1",
+      "port": 8282
+    },
+    "hub": {
+      "host": "127.0.0.1",
+      "port": 4422
+    },
+    "logging": {
+      "port": 4522
+    },
+    "ui": {
+      "enabled": false
+    },
+    "singleProjectMode": true
   }
 }

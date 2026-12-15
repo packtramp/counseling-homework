@@ -9174,3 +9174,26 @@ button.counselor-check-indicator.clickable-check:active {
 .counselor-invite-actions .invite-accept:hover:not(:disabled){background:#1a365d;}
 .counselor-invite-actions .invite-decline{background:#e2e8f0;color:#4a5568;}
 .counselor-invite-actions .invite-decline:hover:not(:disabled){background:#cbd5e0;}
+
+/* ── Counselor-added READ-ONLY partners (12/15) ── */
+.partners-panel { margin: 0.5rem 0; padding: 0.5rem 0.6rem; border: 1px solid var(--color-border, #e2e8f0); border-radius: 6px; background: var(--color-surface, #fff); }
+.partners-head { display: flex; align-items: center; gap: 0.5rem; }
+.partners-title { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--color-text-secondary, #4a5568); }
+.partners-sub { font-weight: 500; text-transform: none; }
+.partners-empty, .partners-help { font-size: 0.78rem; color: var(--color-text-secondary, #718096); margin: 0.3rem 0 0; }
+.partners-list { list-style: none; margin: 0.35rem 0 0; padding: 0; }
+.partners-row { display: flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0.3rem; font-size: 0.85rem; }
+.partners-row:nth-child(odd) { background: var(--color-gray-100, #f7fafc); }
+.partners-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.partners-email { margin-left: 0.4rem; color: var(--color-text-secondary, #718096); font-size: 0.75rem; }
+.partners-notes, .partners-notes-opt { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.78rem; white-space: nowrap; }
+.partners-pill { font-size: 0.72rem; padding: 0.05rem 0.45rem; border-radius: 999px; background: var(--color-warning-light, #fefcbf); border: 1px solid var(--color-warning, #d69e2e); }
+.partners-link-btn { font-size: 0.75rem; padding: 0.1rem 0.5rem; border-radius: 4px; border: none; background: var(--color-primary, #3182ce); color: #fff; cursor: pointer; }
+.partners-x { background: none; border: none; font-size: 1.1rem; line-height: 1; color: var(--color-text-secondary, #718096); cursor: pointer; padding: 0 0.2rem; }
+.partners-x:hover { color: var(--color-danger, #e53e3e); }
+.partners-form { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.4rem; }
+.partners-form input[type="email"], .partners-form input[type="text"] { background: var(--color-gray-100, #f7fafc); }
+.partners-found { font-size: 0.8rem; }
+.partner-badge { margin-right: 0.5rem; }
+.partner-from { font-size: 0.8rem; color: var(--color-text-secondary, #718096); }
+.partner-tile { cursor: pointer; }

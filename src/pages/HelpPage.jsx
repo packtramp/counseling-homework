@@ -284,6 +284,20 @@ export default function HelpPage() {
           Record notes from each counseling session. Both you and your counselee can add notes — helpful for tracking discussion points, action items, and progress over time.
         </p>
 
+        <h3 style={h3Style}>Partners (Read Only)</h3>
+        <p style={pStyle}>
+          Let someone walking alongside a counselee (for example, their community group leader) <strong>read along</strong>. Open the counselee and tap <strong>+ Partner</strong> under their contact info, enter the partner&apos;s email, then <strong>Find</strong>:
+        </p>
+        <ul style={ulStyle}>
+          <li><strong>They have an account:</strong> tap <strong>Add partner</strong>. They see it right away.</li>
+          <li><strong>No account yet:</strong> tap <strong>Send invite</strong>. They get the sign-up email; once they sign up (and you approve the account), tap <strong>Link now</strong> on their row.</li>
+          <li><strong>Notes</strong> box: on = they can read your notes for each session. Off = homework and session dates only. Change it any time.</li>
+          <li><strong>&times;</strong> removes them; they lose access immediately.</li>
+        </ul>
+        <p style={pStyle}>
+          A partner sees the counselee&apos;s homework and progress and the session list, <strong>read only</strong> (a &ldquo;Read only &mdash; partner&rdquo; tile on their dashboard). They never see your Overall Summary &amp; Goals, journals, heart journals, contact info, and can&apos;t check anything off, edit or message from there. The counselee doesn&apos;t need a login.
+        </p>
+
         <h3 style={h3Style}>Daily Summary Email</h3>
         <p style={pStyle}>
           Each evening at 11 PM, you receive a summary email listing all your active counselees with their status: on track, behind, or complete. This helps you know who might need extra follow-up.
