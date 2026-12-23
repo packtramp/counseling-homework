@@ -66,6 +66,14 @@ export default function HelpPage() {
           Each day, just tap the <strong>checkbox</strong> next to a homework item to mark it done. The app tracks your completions and shows your progress toward weekly targets.
         </p>
 
+        <h3 style={h3Style}>Forms From Your Counselor</h3>
+        <p style={pStyle}>
+          Before you meet, your counselor may send you a consent form to sign and some questions about you. When there&apos;s something to fill out, you&apos;ll see <strong>"Your counselor sent you forms"</strong> at the top of your dashboard. It saves as you go, so you can stop and come back. Only you and your counselor can see your answers, and your counselor sees them once you submit. You can keep doing homework while the forms are unfinished.
+        </p>
+        <p style={pStyle}>
+          <strong>Counselors:</strong> tick Waiver, Full PDI or Short PDI when you add a counselee, or later from the <strong>Forms</strong> line on their page. Tap that line to see what&apos;s sent, started or done, and to open or print a finished form. You&apos;ll get an email the first time they sign in and one when everything you sent is finished.
+        </p>
+
         <h3 style={h3Style}>If You Have a Counselor</h3>
         <p style={pStyle}>
           Your counselor can also assign homework to you. These items show up on your dashboard automatically. You can complete counselor-assigned homework the same way — just tap to check it off.

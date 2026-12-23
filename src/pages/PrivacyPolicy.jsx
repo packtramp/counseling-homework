@@ -16,7 +16,7 @@ export default function PrivacyPolicy() {
       </button>
 
       <h1 style={{ fontSize: '1.5rem', marginBottom: 4 }}>Privacy Policy</h1>
-      <p style={{ color: '#718096', fontSize: '0.85rem', marginTop: 0 }}>Last updated: October 8, 2026</p>
+      <p style={{ color: '#718096', fontSize: '0.85rem', marginTop: 0 }}>Last updated: December 23, 2026</p>
 
       <h2>1. Who We Are</h2>
       <p>
@@ -29,6 +29,7 @@ export default function PrivacyPolicy() {
       <ul>
         <li><strong>Account information:</strong> Name, email address, password (encrypted), and optionally phone number and profile photo</li>
         <li><strong>Counseling data:</strong> Homework assignments and completion records, Heart Journal entries, Think List content, journal entries, and activity history</li>
+        <li><strong>Intake forms (only if your counselor sends them):</strong> A signed consent form, with your name, contact details, signature and the time you signed, and your answers to a Personal Data Inventory, which can include family, health and spiritual background</li>
         <li><strong>Preferences:</strong> Email and SMS reminder settings (times, frequency, phone number for SMS)</li>
       </ul>
 
@@ -79,6 +80,10 @@ export default function PrivacyPolicy() {
           </tr>
           <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
             <td style={{ padding: '8px 4px' }}>Heart Journal entries</td>
+            <td style={{ padding: '8px 4px' }}>Your counselor only</td>
+          </tr>
+          <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
+            <td style={{ padding: '8px 4px' }}>Signed consent and intake answers</td>
             <td style={{ padding: '8px 4px' }}>Your counselor only</td>
           </tr>
           <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
