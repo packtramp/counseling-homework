@@ -251,6 +251,46 @@ service cloud.firestore {
       allow get: if docId.matches('s_.*') && partnerReadsNotes(counselorId, counseleeId);
     }
 
+    // ── INTAKE: signed waivers + Personal Data Inventory (12/23/26). The most private data in the app. ──
+    // Two people only: the person themselves (status.uid, written by the server) and the counselor who
+    // owns the record. No partners, no other counselors, no "any signed-in user", no list queries.
+    // status / pdi / waiver_* are written ONLY by the server (api/_lib/intakeServer.js), so "done", a
+    // signature, its time and its reference can't be faked or changed by either side.
+    match /counselors/{counselorId}/counselees/{counseleeId}/intake/{docId} {
+      function intakeStatus() {
+        return get(/databases/$(database)/documents/counselors/$(counselorId)/counselees/$(counseleeId)/intake/status).data;
+      }
+      function isIntakePerson() { return request.auth != null && intakeStatus().get('uid', '') == request.auth.uid; }
+      function isOut(form) { return intakeStatus().get('forms', {}).get(form, {}).get('state', '') == 'sent'; }
+
+      // The counselor reads everything except the unfinished draft (answers are theirs to send).
+      allow get: if request.auth != null && request.auth.uid == counselorId && docId != 'draft';
+      allow get: if isIntakePerson();
+      // Before anything is ever sent there is no status doc; let the counselee find that out quietly.
+      allow get: if docId == 'status' && isTheCounselee(counselorId, counseleeId);
+
+      // Autosave. Only the person, only while the form is still out, only these fields.
+      allow create, update: if docId == 'draft' && isIntakePerson() && isOut('pdi')
+        && request.resource.data.keys().hasOnly(['answers', 'page', 'updatedAt'])
+        && request.resource.data.answers is map && request.resource.data.answers.size() <= 150
+        && request.resource.data.page is string && request.resource.data.page.size() <= 40
+        && request.resource.data.updatedAt == request.time;
+
+      // "PDI 3 of 6" on the counselor's Forms row. A step number, never an answer.
+      allow create, update: if docId == 'progress' && isIntakePerson() && (isOut('pdi') || isOut('waiver'))
+        && request.resource.data.keys().hasOnly(['waiverFor', 'pdiFor', 'step', 'waiverPage', 'updatedAt'])
+        && request.resource.data.get('step', 1) is int
+        && request.resource.data.get('waiverPage', 0) is int
+        && shortStr(request.resource.data.get('waiverFor', ''), 40)
+        && shortStr(request.resource.data.get('pdiFor', ''), 40)
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // Which intakes still need a reminder check. No answers; server only.
+    match /intakeQueue/{docId} {
+      allow read, write: if false;
+    }
+
     // Homework - counselor full access, counselee read + update + create + delete
     match /counselors/{counselorId}/counselees/{counseleeId}/homework/{homeworkId} {
       allow read, write: if request.auth != null && request.auth.uid == counselorId;

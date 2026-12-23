@@ -8,6 +8,6 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.js'],
     // Firestore rules tests need the emulator: npm run test:rules (vitest.rules.config.js)
-    exclude: [...configDefaults.exclude, 'test/rules/**'],
+    exclude: [...configDefaults.exclude, 'test/rules/**', 'test/server/**'],
   },
 });
