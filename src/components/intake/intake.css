@@ -56,7 +56,10 @@
 .intake.intake input:focus, .intake.intake textarea:focus, .intake .opt:focus-visible, .intake .btn:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(15, 107, 92, .22); }
 .intake .opts { display: flex; flex-direction: column; gap: 9px; margin-top: 8px; }
 .intake .opts.row { flex-direction: row; flex-wrap: wrap; }
-.intake .opts.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.intake .opts.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.4rem), 1fr)); gap: 8px; }
+/* Two columns on a phone leave little room: trim the padding, not the text, so whole words fit. */
+.intake .opts.grid .opt { font-size: 1rem; line-height: 1.35; padding: 12px 8px 12px 10px; gap: 8px; }
+.intake .opts.grid .opt span + span { min-width: 0; overflow-wrap: break-word; text-wrap: balance; }
 .intake .opt { width: auto; font: inherit; font-size: 1.02rem; text-align: left; color: var(--fg); background: var(--surface); border: 1.5px solid var(--line); border-radius: 12px; padding: 12px 14px; cursor: pointer; display: flex; align-items: center; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
 .intake .opt .box { flex: 0 0 auto; width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--line); display: grid; place-items: center; font-size: .8rem; color: #fff; }
 .intake .opt.radio .box { border-radius: 50%; }

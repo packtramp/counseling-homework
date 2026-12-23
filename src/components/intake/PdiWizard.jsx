@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../../config/firebase';
 import { applyAnswer, askedFields, isRequired, missingRequired, resolve, stepNames, visibleFields, visiblePages } from '../../../api/_lib/intakeSchema.js';
@@ -24,7 +24,7 @@ function Field({ field, answers, ctx, onChange }) {
             return (
               <button key={o} type="button" role={multi ? 'checkbox' : 'radio'} aria-checked={on} className={`opt${multi ? '' : ' radio'}${on ? ' on' : ''}`}
                 onClick={() => onChange(field, multi ? (on ? picked.filter((x) => x !== o) : [...picked, o]) : o)}>
-                <span className="box">{on ? (multi ? '✓' : '●') : ''}</span><span>{o}</span>
+                <span className="box">{on ? (multi ? '✓' : '●') : ''}</span><span><Breakable text={o} /></span>
               </button>
             );
           })}
@@ -42,6 +42,11 @@ function Field({ field, answers, ctx, onChange }) {
             className={field.short ? 'short' : ''} placeholder={field.placeholder || ''} />}
     </div>
   );
+}
+
+/** "Memory/Confusion" may break after the slash, never inside a word. */
+function Breakable({ text }) {
+  return text.split('/').map((part, i) => <Fragment key={part}>{i > 0 && <>/<wbr /></>}{part}</Fragment>);
 }
 
 const show = (v) => (Array.isArray(v) ? v.join(', ') : v);

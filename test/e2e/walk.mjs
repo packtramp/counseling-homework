@@ -14,7 +14,8 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true });
 
 async function phone(width = 390) {
   const ctx = await browser.newContext({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, serviceWorkers: 'block' });
-  await ctx.route((u) => !['127.0.0.1', 'localhost'].includes(u.hostname), (r) => { outside.add(new URL(r.request().url()).hostname); return r.abort(); });
+  // FONTS=1: let the real web fonts through (nothing else), to check the look people get
+  await ctx.route((u) => !['127.0.0.1', 'localhost'].includes(u.hostname) && !(process.env.FONTS && /^fonts\.(googleapis|gstatic)\.com$/.test(u.hostname)), (r) => { outside.add(new URL(r.request().url()).hostname); return r.abort(); });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => ok(false, `page error: ${e.message}`));
   page.on('dialog', (d) => d.accept());
@@ -40,6 +41,26 @@ async function fits(page, where, scope = 'body') {
     return out;
   }, scope);
   ok(r.length === 0, `${where}: ${r.join('; ')}`);
+}
+/** Checklist labels wrap only after a space, "/", "(" or "-", at both phone widths. */
+async function checklistFits(page, kind) {
+  const was = page.viewportSize();
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ ...was, width });
+    await page.evaluate(() => document.fonts.ready);
+    const torn = await page.evaluate(() => [...document.querySelectorAll('.opts.grid .opt span + span')].flatMap((label) => {
+      const out = [], walk = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) for (const m of node.data.matchAll(/[^\s/(-]+/g)) {
+        const r = document.createRange(); r.setStart(node, m.index); r.setEnd(node, m.index + m[0].length);
+        if (new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1) out.push(m[0]);
+      }
+      return out;
+    }));
+    ok(torn.length === 0, `${kind} checklist at ${width}: broken words ${torn}`);
+    await fits(page, `${kind} checklist at ${width}`, '.intake');
+    await shot(page, `fix-checklist-${kind}-${width}`, true);
+  }
+  await page.setViewportSize(was);
 }
 async function signIn(page, who, at = '/', pw = 'secret1') {
   await page.goto(SITE + at);
@@ -80,6 +101,7 @@ async function walkPdi(page, marital, { skip = [], shots = false, leaveAt = -1, 
     await answer(page, marital, skip);
     for (const q of await page.locator('.q').all()) { const id = (await q.getAttribute('id')).slice(2); if (!seen.includes(id)) seen.push(id); }
     await fits(page, `${marital} PDI screen ${i + 1}`, '.intake');
+    if (await page.locator('.opts.grid').count()) await checklistFits(page, await page.locator('.steps span').count() === 3 ? 'short' : 'full');
     if (shots) await shot(page, `${shots === true ? 'person-pdi' : shots}-${i + 1}`, true);
     if (i === leaveAt) return seen;
     const before = await page.locator('main').innerText();
@@ -200,7 +222,14 @@ for (const [status, want] of Object.entries(EXPECT)) {
     await tick(casey, 'Full PDI');
     await casey.getByRole('button', { name: 'Send forms' }).click();
     await casey.getByText(`Sent. ${name} has an email`).waitFor();
+    ok((await casey.locator('.forms-item-top strong').allInnerTexts()).join() === 'Waiver,Short PDI,Full PDI', 'the finished Short is listed above the Full just sent');
+    await fits(casey, 'sheet, short done and full sent', '.forms-sheet');
+    await shot(casey, 'fix-sheet-short-done-full-sent');
     await casey.getByRole('button', { name: 'Close' }).click();
+    await rowSays(casey, 'Forms: Waiver done, Short PDI done, Full PDI sent');
+    await fits(casey, 'counselee page, short done and full sent'); await shot(casey, 'fix-row-short-done-full-sent');
+    await openShort(casey, name, ['PERSONAL IDENTIFICATION'], 'short-8-open-while-full-is-out');
+    await openPerson(casey, name);
     await p.goto(SITE + '/');
     await p.getByText('Your counselor sent you forms.').click();
     await p.getByRole('button', { name: 'Begin' }).click();
@@ -242,6 +271,9 @@ for (const [status, want] of Object.entries(EXPECT)) {
   await p.waitForURL(SITE + '/');
   ok(await p.getByText('Your counselor sent you forms.').count() === 0, 'banner gone when finished');
   await rowSays(casey, 'Forms: Waiver done, PDI done');
+
+  // the Short they sent first is still there, in its own words, after Full came in
+  if (status === 'Dating') { await openShort(casey, name, ['PERSONAL IDENTIFICATION'], 'short-9-open-after-full'); await openPerson(casey, name); }
 
   // counselor reads and prints
   await casey.locator('.forms-row').click();
