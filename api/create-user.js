@@ -2,7 +2,6 @@ import admin from 'firebase-admin';
 import { Resend } from 'resend';
 import { emailKey, isLikelyEmail, copySelfData } from './_lib/counselorInvite.js';
 import { isIntakeAction, handleIntake, markAwaitingFirstLogin, onInviteAccepted } from './_lib/intakeServer.js';
-import { readTicks, anyTicked } from './_lib/intakeLogic.js';
 
 // Initialize Firebase Admin if not already done
 if (!admin.apps.length) {
@@ -405,7 +404,6 @@ export default async function handler(req, res) {
   }
 
   const { email, password, counselorId, name } = req.body;
-  const hasForms = anyTicked(readTicks(req.body.intake)); // forms ticked with the invite: one email, one link
 
   if (!email || !password || !counselorId) {
     return res.status(400).json({ error: 'Missing required fields', received: { email: !!email, password: !!password, counselorId: !!counselorId } });
@@ -476,7 +474,6 @@ export default async function handler(req, res) {
                 <li><strong>Email:</strong> ${email}</li>
                 <li><strong>Temporary Password:</strong> ${password}</li>
               </ul>
-              ${hasForms ? `<p><strong>Before you meet:</strong> your counselor has some forms for you to fill out. Sign in here to start: <a href="https://counselinghomework.com/intake">counselinghomework.com/intake</a>. It saves as you go.</p>` : ''}
               <p>Please log in at <a href="https://counselinghomework.com">counselinghomework.com</a> and change your password in Account Settings.</p>
               <p><strong>Reminders:</strong> Once you log in for the first time, email and text (SMS) homework reminders will turn on automatically. If you'd rather not receive them, you can turn off email and/or text reminders anytime in <strong>Account Settings</strong>.</p>
               <p>If you have any questions, please contact your counselor.</p>

@@ -1554,12 +1554,13 @@ export default function UnifiedDashboard() {
   }, [newCounselee.email, showAddForm]);
 
   // Forms ticked on the add form, sent once the person is really added.
-  const sendInviteForms = async (counseleeDocId, notify) => {
+  const sendInviteForms = async (counseleeDocId) => {
     if (!anyTicked(inviteForms)) return;
     setInviteForms({ waiver: false, pdi: null });
     try {
-      const r = await intakeApi('intake-send', { counseleeDocId, ...inviteForms, notify });
-      if (notify && !r.emailed) showToast("Added, but the forms email didn't go out. Ask them to sign in.", '#d69e2e');
+      const r = await intakeApi('intake-send', { counseleeDocId, ...inviteForms });
+      if (r.waiting) showToast('Ask them to sign in and accept. Then their forms are emailed.', '#2c5282');
+      else if (!r.emailed) showToast("Added, but the forms email didn't go out. Ask them to sign in.", '#d69e2e');
     } catch (err) {
       // The person is already added; only the forms are left, and their page can send those.
       showToast(`Added, but the forms weren't sent: ${err.message} Open their page and tap Forms.`, '#e53e3e');
@@ -1603,7 +1604,7 @@ export default function UnifiedDashboard() {
         const err = await r.json().catch(() => ({}));
         throw new Error(err.error || 'Could not send the request');
       }
-      await sendInviteForms(counseleeRef.id, true);
+      await sendInviteForms(counseleeRef.id);
       setNewCounselee({ name: '', email: '', phone: '', password: '' });
       setEmailLookup({ status: 'idle' });
       setShowAddForm(false);
@@ -1639,7 +1640,6 @@ export default function UnifiedDashboard() {
 
     try {
       let uid = null;
-      let welcomeEmailed = false;
 
       // Only create Firebase Auth account if email is provided
       if (hasEmail) {
@@ -1654,8 +1654,7 @@ export default function UnifiedDashboard() {
             email: newCounselee.email,
             password: newCounselee.password,
             counselorId: user.uid,
-            name: newCounselee.name,
-            intake: inviteForms
+            name: newCounselee.name
           })
         });
 
@@ -1664,7 +1663,6 @@ export default function UnifiedDashboard() {
           throw new Error(data.message || data.error || 'Failed to create account');
         }
         uid = data.uid;
-        welcomeEmailed = data.emailSent === true;
       }
 
       // Default reminder schedule: 9am, 3pm, 8pm every day
@@ -1733,8 +1731,8 @@ export default function UnifiedDashboard() {
           const e = await provRes.json().catch(() => ({}));
           throw new Error(e.error || 'Failed to set up the counselee account');
         }
-        // The welcome email already carries the link; only send a second one if it failed.
-        await sendInviteForms(counseleeRef.id, !welcomeEmailed);
+        // Forms get their own email, sent by the server only after they are really recorded as sent.
+        await sendInviteForms(counseleeRef.id);
       }
       setInviteForms({ waiver: false, pdi: null });
 

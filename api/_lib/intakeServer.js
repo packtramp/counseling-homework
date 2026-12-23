@@ -33,13 +33,19 @@ async function claim(db, ref, field, stillDue) {
   });
 }
 
-async function mailContext(db, cid, ceid) {
+/**
+ * Who to write to. `personUid` must come from something only the server writes (status.uid, or a binding
+ * just checked), never from the counselor's card: the card's uid and email are the counselor's to edit.
+ * Mail for the person goes only to that login's own confirmed address.
+ */
+async function mailContext(db, cid, ceid, personUid) {
   const [counselor, rec] = await Promise.all([db.doc(`users/${cid}`).get(), db.doc(recPath(cid, ceid)).get()]);
-  // Login emails win over the email typed on a record, which either side can edit.
-  const loginEmail = async (uid) => { try { return uid ? (await admin.auth().getUser(uid)).email || '' : ''; } catch { return ''; } };
+  // Login emails win over the email in a profile, which its owner can edit.
+  const account = async (uid) => { try { return uid ? await admin.auth().getUser(uid) : null; } catch { return null; } };
+  const person = await account(personUid);
   return {
-    counselorEmail: await loginEmail(cid) || counselor.data()?.email || '', counselorName: counselor.data()?.name || '',
-    personEmail: await loginEmail(rec.data()?.uid) || rec.data()?.email || '', personName: rec.data()?.name || '', counseleeDocId: ceid,
+    counselorEmail: (await account(cid))?.email || counselor.data()?.email || '', counselorName: counselor.data()?.name || '',
+    personEmail: (person?.emailVerified && person.email) || '', personName: rec.data()?.name || '', counseleeDocId: ceid,
     recordExists: rec.exists, graduated: rec.data()?.graduated === true,
   };
 }
@@ -51,7 +57,7 @@ async function sendOnce(db, cid, ceid, kind, nowMs, mail, ctx) {
   const claimed = await claim(db, ref, field, (s) => dueEmails(s, nowMs).includes(kind));
   if (!claimed) return false;
   try {
-    const c = ctx || await mailContext(db, cid, ceid);
+    const c = ctx || await mailContext(db, cid, ceid, claimed.uid);
     const to = kind === 'remind' ? c.personEmail : c.counselorEmail;
     if (to) await mail(kind, to, c);
     return true;
@@ -66,10 +72,22 @@ async function sendOnce(db, cid, ceid, kind, nowMs, mail, ctx) {
   }
 }
 
+/** Take someone off the cron's list if, looking again in the same transaction, `finished(status)` still holds. */
+async function dequeue(db, cid, ceid, finished) {
+  await db.runTransaction(async (tx) => {
+    const status = (await tx.get(intakeRef(db, cid, ceid, 'status'))).data();
+    if (finished(status)) tx.delete(queueRef(db, cid, ceid));
+  });
+}
+const finishedEmailSent = (s) => allDone(s?.forms) && !!s.send?.notified?.done;
+
 async function finishIfAllDone(db, cid, ceid, mail) {
   const status = (await intakeRef(db, cid, ceid, 'status').get()).data();
   if (!allDone(status?.forms)) return;
-  if (await sendOnce(db, cid, ceid, 'done', Date.now(), mail)) await queueRef(db, cid, ceid).delete();
+  // They may have left the list after the 7-day email. Back on it first, so a failed email is retried.
+  await queueRef(db, cid, ceid).set({ counselorId: cid, counseleeDocId: ceid });
+  await sendOnce(db, cid, ceid, 'done', Date.now(), mail);
+  await dequeue(db, cid, ceid, finishedEmailSent);
 }
 
 /** Called when the counselor creates a login: remember to tell them about its first sign-in. */
@@ -125,8 +143,10 @@ async function send(db, caller, body, mail) {
   const { uid = null, email = '', name = '', phone = '' } = rec.data();
   if (!isLikelyEmail(email)) throw new Refuse(400, 'Add an email and login for them first');
 
-  // The record alone proves nothing (the counselor writes it), so check the server-written side:
-  // either their account is bound to this counselor, or a real invite to them is waiting.
+  // The record alone proves nothing (the counselor writes it), so check the server-written side: their
+  // account is bound to this counselor. An invite proves nothing either, since any signed-in user can
+  // write a counseleeLinks doc for any address. So for an invite the forms are only recorded here, and
+  // NO email goes out until that person accepts (onInviteAccepted).
   if (uid) {
     const person = (await db.doc(`users/${uid}`).get()).data();
     if (person?.counselorId !== cid || person?.counseleeDocId !== ceid) throw new Refuse(403, 'They are not connected to you yet');
@@ -147,17 +167,23 @@ async function send(db, caller, body, mail) {
     tx.set(ref, {
       ...old, uid, forms,
       prefill: old.prefill || { name: text(name, 120), phone: text(phone, 40), email: text(email, 200) },
-      send: { id: sendId, at, atMs: at.toMillis(), notified: {} },
+      send: { id: sendId, at, atMs: at.toMillis(), notified: {}, ...(uid ? {} : { waitingAccept: true }) },
     });
     tx.set(queueRef(db, cid, ceid), { counselorId: cid, counseleeDocId: ceid });
   });
 
-  // The new-login welcome email already carries the /intake link, so that path skips this one.
-  let emailed = false;
-  if (body.notify !== false) {
-    try { const c = await mailContext(db, cid, ceid); await mail('sent', c.personEmail, c); emailed = true; } catch (e) { console.error('intake email sent failed:', e.message); }
-  }
-  return { success: true, emailed };
+  if (!uid) return { success: true, emailed: false, waiting: true };
+  return { success: true, emailed: await mailForms(db, cid, ceid, uid, mail) };
+}
+
+/** "Your counselor has some forms for you." Only ever after the forms are recorded as sent. */
+async function mailForms(db, cid, ceid, uid, mail) {
+  try {
+    const c = await mailContext(db, cid, ceid, uid);
+    if (!c.personEmail) return false;
+    await mail('sent', c.personEmail, c);
+    return true;
+  } catch (e) { console.error('intake email sent failed:', e.message); return false; }
 }
 
 /* ---------- the person filling it out ---------- */
@@ -239,6 +265,17 @@ export async function onInviteAccepted(db, cid, ceid, uid, mail = sendIntakeMail
   if (cid === uid) return;
   await markAwaitingFirstLogin(db, cid, ceid, uid);
   await tellFirstLogin(db, cid, ceid, mail, 'accepted');
+  // Forms sent while the invite was waiting: now they may be emailed, and the 3 and 7 days start today.
+  const ref = intakeRef(db, cid, ceid, 'status');
+  const released = await db.runTransaction(async (tx) => {
+    const s = (await tx.get(ref)).data();
+    if (!s?.send?.waitingAccept) return false;
+    const at = Timestamp.now();
+    tx.update(ref, { 'send.waitingAccept': FieldValue.delete(), 'send.at': at, 'send.atMs': at.toMillis() });
+    tx.set(queueRef(db, cid, ceid), { counselorId: cid, counseleeDocId: ceid });
+    return true;
+  });
+  if (released) await mailForms(db, cid, ceid, uid, mail);
 }
 
 /* ---------- entry points ---------- */
@@ -259,6 +296,7 @@ export async function handleIntake(db, caller, body, res, mail = sendIntakeMail)
 /**
  * From the 30-minute reminder cron: 3-day reminder to the person, 7-day heads-up to the counselor,
  * and a retry of a "finished" email that failed. Daytime only (Central 9 AM to 8 PM).
+ * Someone leaves the list as soon as there is nothing left to send them; a new send puts them back.
  */
 export async function runIntakeReminders(db, { now = new Date(), centralHour, mail = sendIntakeMail } = {}) {
   if (centralHour < 9 || centralHour >= 20) return { ran: false };
@@ -266,26 +304,29 @@ export async function runIntakeReminders(db, { now = new Date(), centralHour, ma
   for (const q of (await db.collection('intakeQueue').get()).docs) {
     try {
       const { counselorId: cid, counseleeDocId: ceid } = q.data();
-      const [statusSnap, ctx] = await Promise.all([intakeRef(db, cid, ceid, 'status').get(), mailContext(db, cid, ceid)]);
-      const status = statusSnap.data();
-      if (!ctx.recordExists || !status?.send || ctx.graduated) { if (!ctx.graduated) await q.ref.delete(); continue; }
+      const status = (await intakeRef(db, cid, ceid, 'status').get()).data();
+      const ctx = await mailContext(db, cid, ceid, status?.uid);
+      if (!ctx.recordExists || !status?.send || ctx.graduated) { await q.ref.delete(); continue; }
+      const remindable = await mayRemind(db, cid, ceid, status.uid);
       for (const kind of dueEmails(status, now.getTime())) {
-        if (kind === 'remind' && !(await mayRemind(db, status.uid))) continue;
-        if (await sendOnce(db, cid, ceid, kind, now.getTime(), mail, ctx)) {
-          count[kind]++;
-          if (kind === 'done') await q.ref.delete();
-        }
+        if (kind === 'remind' && !remindable) continue;
+        if (await sendOnce(db, cid, ceid, kind, now.getTime(), mail, ctx)) count[kind]++;
       }
+      await dequeue(db, cid, ceid, (s) => {
+        if (s?.send?.atMs !== status.send.atMs) return false;     // sent again, or accepted, just now
+        const told = s.send.notified || {};
+        return finishedEmailSent(s) || (!allDone(s?.forms) && !!told.headsUp && (!!told.remind || !remindable));
+      });
     } catch (e) { console.error('intake reminder error:', e.message); }
   }
   return count;
 }
 
-/** Skip the reminder for someone who hasn't accepted the invite, or who turned reminder emails off. */
-async function mayRemind(db, uid) {
+/** Not for someone who hasn't accepted the invite, has since left this counselor, or turned reminder emails off. */
+async function mayRemind(db, cid, ceid, uid) {
   if (!uid) return false;
   const u = (await db.doc(`users/${uid}`).get()).data();
-  if (!u) return false;
+  if (u?.counselorId !== cid || u.counseleeDocId !== ceid) return false;
   // Before their first sign-in reminders read "off" only because nobody has turned them on yet.
   return u.emailReminders !== false || u.activateRemindersOnFirstLogin === true;
 }

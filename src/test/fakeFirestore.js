@@ -29,6 +29,7 @@ function patch(path, args) {
 export const doc = (_db, path) => ({ path });
 export const serverTimestamp = () => 'now';
 export const getDoc = async (ref) => snap(ref.path);
+export const onSnapshot = (ref, next) => { next(snap(ref.path)); return () => {}; };
 export const setDoc = (ref, data, opts) => { const d = copy(data); return commit(() => { store.docs[ref.path] = opts?.merge ? { ...store.docs[ref.path], ...d } : d; }); };
 export const updateDoc = (ref, ...args) => commit(() => patch(ref.path, args));
 export const runTransaction = async (_db, fn) => {

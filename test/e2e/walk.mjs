@@ -257,13 +257,13 @@ if (!only || only === 'invite') {
   await casey.getByRole('button', { name: 'Add', exact: true }).click();
   await casey.locator('.add-form').waitFor({ state: 'detached' });
   let mail = (await outbox()).slice(n);
-  ok(mail.length === 1 && mail[0].html.includes('/intake'), `one welcome email with the link (got ${mail.length})`);
+  ok(mail.length === 2 && !mail[0].html.includes('/intake') && mail[1].subject === 'Forms from your counselor' && mail[1].html.includes('/intake'), `welcome email, then the forms email (${mail.map((m) => m.subject)})`);
   const p = await phone(360);
   await signIn(p, 'newby', '/intake');
   await p.getByText('Consent to Counsel').waitFor();
   ok(await p.inputValue('#name') === 'Newby Testperson' && await p.inputValue('#phone') === '2565550177', 'waiver prefilled from the invite');
   await p.waitForTimeout(800);
-  mail = (await outbox()).slice(n + 1);
+  mail = (await outbox()).slice(n + 2);
   ok(mail.length === 1 && mail[0].subject === 'Newby Testperson signed in for the first time', `first sign-in email, once (${mail.map((m) => m.subject)})`);
   await walkWaiver(p);
   await p.getByRole('button', { name: /Continue to the questions/ }).click();
@@ -272,7 +272,7 @@ if (!only || only === 'invite') {
   await p.getByRole('button', { name: 'Submit' }).click();
   await p.getByText('Thank you, Newby.').waitFor();
   await p.goto(SITE + '/'); await p.waitForTimeout(800);
-  mail = (await outbox()).slice(n + 2);
+  mail = (await outbox()).slice(n + 3);
   ok(mail.length === 1 && mail[0].subject === 'Newby Testperson finished their forms', `finished email, once (${mail.map((m) => m.subject)})`);
 
   // an existing account: Accept on /intake, then fill
@@ -287,7 +287,11 @@ if (!only || only === 'invite') {
   const e = await phone(360);
   await signIn(e, 'existing', '/intake');
   await e.getByText('Casey Counselor would like to be your counselor.').waitFor();
+  const toThem = async () => (await outbox()).filter((m) => m.to === 'robdorsett+existing@gmail.com').length;
+  ok(await toThem() === 0, 'no email to an existing account before they accept');
   await e.getByRole('button', { name: 'Accept and continue' }).click();
+  await e.getByText('Consent to Counsel').waitFor(); await e.waitForTimeout(500);
+  ok(await toThem() === 1, 'forms email once they accept');
   await walkWaiver(e);
 
   // 360px counselor side

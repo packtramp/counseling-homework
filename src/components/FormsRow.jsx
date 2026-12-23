@@ -52,11 +52,12 @@ export default function FormsRow({ counselorId, counselee }) {
     try {
       const r = await intakeApi('intake-send', { counseleeDocId: counselee.id, ...ticks });
       setTicks(NONE);
-      setMsg(r.emailed ? { text: `Sent. ${counselee.name} has an email with the link.`, bad: false }
+      setMsg(r.waiting ? { text: `Ready. ${counselee.name} gets an email with the link once they accept your invite.`, bad: false } : r.emailed ? { text: `Sent. ${counselee.name} has an email with the link.`, bad: false }
         : { text: "They're on their page, but the email didn't go out. Ask them to sign in and open Forms.", bad: true });
     } catch (e) { setMsg({ text: e.message, bad: true }); } finally { setBusy(false); }
   };
-  const view = (f, print) => navigate(`/intake/view/${counselee.id}/${f.id === 'pdi' ? 'pdi' : f.form.docId}${print ? '?print=1' : ''}`);
+  const view = (docId, print) => navigate(`/intake/view/${counselee.id}/${docId}${print ? '?print=1' : ''}`);
+  const buttons = (docId) => <div className="forms-item-btns"><button type="button" onClick={() => view(docId)}>Open</button><button type="button" className="plain" onClick={() => view(docId, true)}>Print</button></div>;
 
   return (
     <>
@@ -74,7 +75,8 @@ export default function FormsRow({ counselorId, counselee }) {
                 <div className="forms-item" key={f.id}>
                   <div className="forms-item-top"><strong>{f.name}</strong><span className={`forms-pill ${f.state}`}>{f.state}</span></div>
                   <p>{detail(f)}</p>
-                  {f.state === 'done' && <div className="forms-item-btns"><button type="button" onClick={() => view(f)}>Open</button><button type="button" className="plain" onClick={() => view(f, true)}>Print</button></div>}
+                  {f.state === 'done' && buttons(f.id === 'pdi' ? 'pdi' : f.form.docId)}
+                  {[...(f.form.history || [])].reverse().map((h) => <div key={h.docId}><p>Signed earlier, {shortDate(h.doneAt)}</p>{buttons(h.docId)}</div>)}
                 </div>
               ))}
               {!connected ? <p className="forms-none">Set up their login first (Activate Login), then you can send forms.</p>

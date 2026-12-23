@@ -10,9 +10,10 @@ import { admin, db, tokenFor, wipe } from './emulator.js';
 import handler from '../../api/create-user.js';
 import { runIntakeReminders } from '../../api/_lib/intakeServer.js';
 import { CONSENT_SECTIONS, CONSENT_VERSION } from '../../api/_lib/consentText.js';
+import { makePng, squiggle } from '../../src/test/png.js';
 import { applyAnswer, missingRequired, resolve } from '../../api/_lib/intakeSchema.js';
 
-const DAY = 86400e3, PW = 'secret1', SIG = 'data:image/png;base64,iVBORw0KGgo=';
+const DAY = 86400e3, PW = 'secret1', SIG = makePng({ ink: squiggle });
 const mail = (who) => `robdorsett+${who}@gmail.com`;
 const tokens = {}, uids = {};
 let ce;
@@ -106,10 +107,29 @@ describe('signing the waiver', () => {
   });
   it('refuses no agreement, old wording, no signature, missing details, wrong person', async () => {
     await send({ waiver: true });
-    for (const [bad, code] of [[{ agreed: false }, 400], [{ version: 'old' }, 409], [{ signature: '' }, 400], [{ signature: 'data:image/svg+xml;base64,AAAA' }, 400],
+    for (const [bad, code] of [[{ agreed: false }, 400], [{ version: 'old' }, 409], [{ signature: '' }, 400], [{ signature: 'data:image/svg+xml;base64,AAAA' }, 400], [{ signature: makePng() }, 400], [{ signature: 'data:image/png;base64,iVBORw0KGgo=' }, 400],
       [{ signature: `data:image/png;base64,${'A'.repeat(400001)}` }, 400], [{ phone: '' }, 400], [{ email: 'nope' }, 400]]) expect((await sign(bad)).code).toBe(code);
     for (const who of ['stranger', 'other', 'casey']) expect((await sign({}, who)).code).toBe(404);
     expect((await read('status')).forms.waiver.state).toBe('sent');
+  });
+  it('signing again later keeps the earlier signed waiver, unchanged and still listed', async () => {
+    await send({ waiver: true });
+    const first = (await sign()).body.refId, original = await read(`waiver_${first}`);
+    for (let again = 1; again <= 2; again++) {                  // the wording was updated, so it can be sent again
+      await at('status').update({ 'forms.waiver.version': `old${again}` });
+      expect((await send({ waiver: true })).code).toBe(200);
+      const waiting = (await read('status')).forms.waiver;      // reachable even before the new one is signed
+      expect(waiting).toMatchObject({ state: 'sent' });
+      expect(waiting.history).toHaveLength(again);
+      expect((await sign()).code).toBe(200);
+    }
+    const { docId, history } = (await read('status')).forms.waiver;
+    expect(history.map((h) => h.docId)[0]).toBe(`waiver_${first}`);
+    expect(history.map((h) => h.version)).toEqual(['old1', 'old2']);
+    expect(history[0].doneAt.toMillis()).toBe(original.signedAt.toMillis());
+    expect(new Set([docId, ...history.map((h) => h.docId)]).size).toBe(3);
+    for (const h of history) expect(await read(h.docId)).toBeTruthy();
+    expect(await read(`waiver_${first}`)).toEqual(original);
   });
   it('nothing sent, nothing to sign', async () => { expect((await sign()).code).toBe(404); });
   it('needs a verified email', async () => {
@@ -174,6 +194,45 @@ describe('counselor emails, each once', () => {
     expect(subjects('casey')).toEqual(["Pat Test hasn't finished their forms yet"]);
     expect(outbox).toHaveLength(2);
   });
+  const queued = async () => (await db.collection('intakeQueue').get()).size;
+  it('leaves the reminder list once both emails are out; "finished" still works, even after a failed try', async () => {
+    await send({ waiver: true }); outbox.length = 0;
+    await cron(3.1); expect(await queued()).toBe(1);
+    await cron(7.1); expect(await queued()).toBe(0);
+    mailbox.down = true; expect((await sign()).code).toBe(200);
+    expect(await queued()).toBe(1);                            // back on the list only to retry this email
+    mailbox.down = false; await cron(9); await cron(9.1);
+    expect(subjects('casey')).toEqual(["Pat Test hasn't finished their forms yet", 'Pat Test finished their forms']);
+    expect(await queued()).toBe(0);
+  });
+  it('stays on the list while a reminder that is due has not gone out', async () => {
+    await send({ waiver: true }); outbox.length = 0;
+    mailbox.down = true; await cron(8); expect(await queued()).toBe(1);
+    mailbox.down = false; await cron(8.1); expect(outbox).toHaveLength(2); expect(await queued()).toBe(0);
+  });
+  it('leaves the list for reminders-off, graduated and removed people; a new send puts them back', async () => {
+    const rec = db.doc(`counselors/${uids.casey}/counselees/${ce}`);
+    await send({ waiver: true });
+    await db.doc(`users/${uids.pat}`).update({ emailReminders: false });
+    await cron(4); expect(await queued()).toBe(1);
+    await cron(8); expect(await queued()).toBe(0);
+    await send({ pdi: 'short' }); expect(await queued()).toBe(1);
+    await rec.update({ graduated: true }); await cron(1); expect(await queued()).toBe(0);
+    await rec.update({ graduated: false });
+    await send({ pdi: 'full' }); expect(await queued()).toBe(1);
+    await rec.delete(); await cron(1); expect(await queued()).toBe(0);
+  });
+  it('the reminder goes to the account the server connected, whatever the counselor types on the card', async () => {
+    await send({ waiver: true }); outbox.length = 0;
+    await db.doc(`counselors/${uids.casey}/counselees/${ce}`).update({ uid: uids.stranger, email: mail('stranger') });
+    await cron(3.1);
+    expect(outbox.map((m) => m.to)).toEqual([mail('pat')]);
+  });
+  it('someone who has moved to another counselor is not reminded about the old forms', async () => {
+    await send({ waiver: true }); outbox.length = 0;
+    await db.doc(`users/${uids.pat}`).update({ counselorId: uids.other, counseleeDocId: 'x' });
+    await cron(3.1); expect(outbox).toHaveLength(0);
+  });
   it('no 3-day reminder for someone who turned reminder emails off; the counselor still hears', async () => {
     await send({ waiver: true }); outbox.length = 0;
     await db.doc(`users/${uids.pat}`).update({ emailReminders: false });
@@ -190,45 +249,91 @@ describe('counselor emails, each once', () => {
 });
 
 describe('invites and first sign-in', () => {
-  it('new login: welcome email mentions forms only when ticked; first sign-in tells the counselor once', async () => {
+  it('new login: the welcome email never promises forms; the forms email goes out once they are really sent; first sign-in tells the counselor once', async () => {
     const make = (who, intake) => call('casey', { email: mail(who), password: PW, counselorId: uids.casey, name: who, intake });
     const plain = await make('plain');
-    expect(outbox.at(-1).html).not.toContain('/intake');
     expect((await make('ticked', { waiver: true, pdi: null })).code).toBe(200);
-    expect(outbox.at(-1).html).toContain('https://counselinghomework.com/intake');
+    expect(outbox.at(-1).html).not.toMatch(/\/intake|forms/);
     outbox.length = 0;
 
     ce = 'recNew';
     await db.doc(`counselors/${uids.casey}/counselees/${ce}`).set({ name: 'Plain New', email: mail('plain'), uid: plain.body.uid });
     expect((await call('casey', { action: 'provision', counseleeUid: plain.body.uid, counseleeDocId: ce, profile: { email: mail('plain'), name: 'Plain New' } })).code).toBe(200);
+    expect((await admin.auth().getUser(plain.body.uid)).customClaims?.madeBy).toBeUndefined();
     tokens.plain = await tokenFor(mail('plain'), PW);
     const hello = () => call('plain', { action: 'intake-first-login' });
     await Promise.all([hello(), hello()]); await hello();
     expect(subjects('casey')).toEqual(['Plain New signed in for the first time']);
-    expect((await send({ pdi: 'full', notify: false })).body).toEqual({ success: true, emailed: false });
-    expect(outbox).toHaveLength(1);
-    await hello(); expect(outbox).toHaveLength(1);
+    expect((await send({ waiver: true, counseleeDocId: 'no-such-card' })).code).toBe(403);
+    expect(subjects('plain')).toEqual([]);                      // sending failed: they were told nothing
+    expect((await send({ pdi: 'full' })).body).toEqual({ success: true, emailed: true });
+    expect(subjects('plain')).toEqual(['Forms from your counselor']);
+    await hello(); expect(outbox).toHaveLength(2);
   });
   it('someone added before this feature never triggers a first-login email', async () => {
     await send({ waiver: true }); outbox.length = 0;
     await call('pat', { action: 'intake-first-login' });
     expect(outbox).toHaveLength(0);
   });
-  it('existing account: forms wait for Accept, then connect', async () => {
+  const invite = async (who, by = 'casey') => {
     ce = 'recS';
-    await db.doc(`counselors/${uids.casey}/counselees/${ce}`).set({ name: 'Sam Test', email: mail('stranger'), invitePending: true });
-    expect((await call('casey', { action: 'invite-existing', counseleeDocId: ce })).code).toBe(200);
-    expect((await send({ waiver: true })).code).toBe(200);
+    await db.doc(`counselors/${uids[by]}/counselees/${ce}`).set({ name: 'Sam Test', email: mail(who), invitePending: true });
+    expect((await call(by, { action: 'invite-existing', counseleeDocId: ce })).code).toBe(200);
+  };
+  it('existing account: forms and their email wait for Accept, then connect', async () => {
+    await invite('stranger');
+    expect((await send({ waiver: true })).body).toEqual({ success: true, emailed: false, waiting: true });
+    expect(outbox).toHaveLength(0);
     expect((await sign({}, 'stranger')).code).toBe(404);          // not accepted yet
-    expect((await cron(4)).remind).toBe(0);
+    await at('status').update({ 'send.atMs': Date.now() - 5 * DAY }); // they take five days to accept
+    expect((await cron(0)).remind).toBe(0);
     expect((await call('stranger', { action: 'accept-counselor-invite' })).code).toBe(200);
     expect(subjects('casey')).toEqual(['Sam Test accepted your invite']);
+    expect(subjects('stranger')).toEqual(['Forms from your counselor']);
+    await call('stranger', { action: 'accept-counselor-invite' });
+    await cron(1); expect(subjects('stranger')).toHaveLength(1);   // the 3 days count from Accept
+    await cron(3.1); expect(subjects('stranger')).toHaveLength(2);
     expect((await sign({}, 'stranger')).code).toBe(200);
+  });
+  it('accepted after the week-later heads-up: back on the reminder list', async () => {
+    await invite('stranger'); await send({ waiver: true });
+    await cron(8); expect((await db.collection('intakeQueue').get()).size).toBe(0);
+    await call('stranger', { action: 'accept-counselor-invite' }); outbox.length = 0;
+    await cron(3.1); expect(subjects('stranger')).toEqual(['A reminder about your counseling forms']);
+  });
+  it('no email to an address by just planting an invite for it', async () => {
+    ce = 'spam';
+    await db.doc(`counselors/${uids.other}/counselees/${ce}`).set({ name: 'x', email: mail('victim'), invitePending: true });
+    await db.doc(`counseleeLinks/${mail('victim').replace(/[.]/g, '_')}`).set({ counselorId: uids.other, counseleeDocId: ce, email: mail('victim') });
+    await send({ waiver: true, pdi: 'full' }, 'other');
+    await cron(4); await cron(8);
+    expect(subjects('victim')).toEqual([]);
+    await login('victim', null, false);                         // someone signs up as them, address never confirmed
+    await call('victim', { action: 'accept-counselor-invite' }); await cron(12);
+    expect(subjects('victim')).toEqual([]);
   });
   it('a counselor cannot take over an existing account by naming it in a self-made record', async () => {
     await db.doc(`counselors/${uids.other}/counselees/grab`).set({ name: 'x', uid: uids.pat, email: mail('pat') });
     const r = await call('other', { action: 'provision', counseleeUid: uids.pat, counseleeDocId: 'grab', profile: { email: mail('pat') } });
     expect(r.code).toBe(403);
     expect((await db.doc(`users/${uids.pat}`).get()).data().counselorId).toBe(uids.casey);
+  });
+  it('nor someone else\'s login that has no profile yet, nor their own once it has been signed in to', async () => {
+    await login('fresh');                                       // signed in once, no users doc
+    await db.doc(`counselors/${uids.other}/counselees/grab`).set({ name: 'x', uid: uids.fresh, email: mail('fresh') });
+    const grab = (counseleeUid) => call('other', { action: 'provision', counseleeUid, counseleeDocId: 'grab', profile: { email: mail('fresh') } });
+    expect((await grab(uids.fresh)).code).toBe(403);
+    expect((await db.doc(`users/${uids.fresh}`).get()).exists).toBe(false);
+    await db.doc(`counselors/${uids.other}/counselees/grab`).update({ uid: 'nobody-here' });
+    expect((await grab('nobody-here')).code).toBe(403);
+
+    const made = (await call('casey', { email: mail('newer'), password: PW, counselorId: uids.casey, name: 'Newer' })).body.uid;
+    await db.doc(`counselors/${uids.other}/counselees/grab`).update({ uid: made });
+    expect((await grab(made)).code).toBe(403);                  // casey made it, not other
+    await db.doc(`counselors/${uids.casey}/counselees/n`).set({ name: 'n', uid: made, email: mail('newer') });
+    await new Promise((r) => { setTimeout(r, 1100); });         // sign-in times are whole seconds
+    await tokenFor(mail('newer'), PW);
+    const provision = () => call('casey', { action: 'provision', counseleeUid: made, counseleeDocId: 'n', profile: {} });
+    expect((await provision()).code).toBe(403);
   });
 });
