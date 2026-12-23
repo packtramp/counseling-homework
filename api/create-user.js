@@ -63,6 +63,17 @@ if (!admin.apps.length) {
  */
 const PRIVILEGED = ['role', 'counselorId', 'counseleeDocId', 'approved', 'isAdmin', 'isSuperAdmin', 'isCounselor'];
 
+/** Made by create-user for this counselor, and never signed in to since. Marked with a claim only a server can set. */
+async function isUnusedLoginMadeBy(uid, callerUid) {
+  let login;
+  try { login = await admin.auth().getUser(uid); }
+  catch (e) { if (e.code === 'auth/user-not-found' || e.code === 'auth/invalid-uid') return false; throw e; }
+  const { lastSignInTime, creationTime } = login.metadata;
+  // Never signed in = empty; the emulator puts the creation time there instead.
+  const used = !!lastSignInTime && Date.parse(lastSignInTime) > Date.parse(creationTime);
+  return login.customClaims?.madeBy === callerUid && !used;
+}
+
 async function handleProvision(req, res) {
   const authHeader = req.headers.authorization;
   if (!authHeader?.startsWith('Bearer ')) {
@@ -102,6 +113,11 @@ async function handleProvision(req, res) {
     if (target.exists && target.data().counselorId !== callerUid) {
       return res.status(403).json({ error: 'That person already has an account. Send them a request instead.' });
     }
+    // No profile is not proof on its own: someone can have signed up or signed in without one. So it must
+    // be a login create-user made for THIS caller (its server-only mark) that nobody has signed in to yet.
+    if (!target.exists && !(await isUnusedLoginMadeBy(counseleeUid, callerUid))) {
+      return res.status(403).json({ error: 'That login is already in use. Send them a request instead.' });
+    }
 
     // Strip anything privileged the client tried to send; the server sets those itself.
     const safeProfile = {};
@@ -121,6 +137,7 @@ async function handleProvision(req, res) {
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
     }, { merge: true });
 
+    if (!target.exists) await admin.auth().setCustomUserClaims(counseleeUid, null); // the mark works once
     if (!rec.data().uid) await recRef.update({ uid: counseleeUid });
 
     if (email) {
@@ -435,6 +452,8 @@ export default async function handler(req, res) {
 
     // Auto-verify email for counselor-created accounts (they skip EmailVerifyGate)
     await admin.auth().updateUser(userRecord.uid, { emailVerified: true });
+    // Lets provision prove this login is the one this counselor just made (see isUnusedLoginMadeBy).
+    await admin.auth().setCustomUserClaims(userRecord.uid, { madeBy: decodedToken.uid });
     console.log('Email auto-verified for counselor-created account:', userRecord.uid);
 
     // Send welcome email with login credentials
