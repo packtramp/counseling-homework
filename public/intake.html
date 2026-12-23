@@ -91,7 +91,7 @@ const SECTIONS = [
 const SIGN = SECTIONS.length + 1;
 const DONE = SECTIONS.length + 2;
 let page = 0;
-const data = { name:'Jane Doe (example)', phone:'', email:'', signedAt:null, signature:null };
+const data = { name:'', phone:'', email:'', signedAt:null, signature:null };
 
 const card = document.getElementById('card');
 const nav  = document.getElementById('nav');
@@ -109,12 +109,12 @@ function render(){
       pages — please actually read them — and you'll sign at the end.</p>
       <div style="margin-top:22px">
         <label class="f">Name <span class="req">*</span></label>
-        <input id="name" type="text" value="${esc(data.name)}">
+        <input id="name" type="text" value="${esc(data.name)}" placeholder="First and last name">
         <label class="f">Phone <span class="req">*</span></label>
         <input id="phone" type="tel" value="${esc(data.phone)}" placeholder="(555) 123-4567">
         <label class="f">Email <span class="req">*</span></label>
         <input id="email" type="email" value="${esc(data.email)}" placeholder="you@email.com">
-        <p class="lede" style="font-size:.9rem">Your counselor pre-filled these — fix anything that's off. (Password step: parked — TBD.)</p>
+        <p class="lede" style="font-size:.9rem">We'll carry these into the questions so you don't type them twice.</p>
       </div>`;
     card.querySelector('#name').oninput = e=>data.name=e.target.value;
     card.querySelector('#phone').oninput= e=>data.phone=e.target.value;
@@ -184,7 +184,8 @@ function render(){
       <span class="spacer"></span>`;
     nav.querySelector('#toPdi').onclick = ()=>{
       // Start the PDI FRESH (don't resume a prior test's saved progress).
-      try{ localStorage.removeItem('gcc-intake-sandbox'); localStorage.removeItem('gcc-intake-sandbox-i'); }catch(e){}
+      try{ localStorage.removeItem('gcc-intake-v2'); localStorage.removeItem('gcc-intake-v2-i');
+        localStorage.setItem('gcc-intake-v2-name', data.name.trim()); }catch(e){}
       location.href='/intake/pdi';
     };
     return;

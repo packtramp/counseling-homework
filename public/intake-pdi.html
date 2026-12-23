@@ -33,16 +33,21 @@
   .card{width:100%;max-width:600px;margin-block:auto}
   .step-tag{font-family:Spectral,serif;font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;
     color:var(--accent-ink);font-weight:600;margin:0 0 14px}
-  .q{margin:0 0 42px}
+  .q{margin:0 0 26px}
+  .card{display:flow-root}
+  .q.half{display:inline-block;vertical-align:top;width:calc(50% - 6px)}
+  .q.half + .q.half{margin-left:8px}
+  .step-tag:not(:first-child){border-top:1px solid var(--line);padding-top:22px;margin-top:8px}
+  .opts.row{flex-direction:row;flex-wrap:wrap}
   .q:last-child{margin-bottom:0}
-  label.qlabel{display:block;font-family:Spectral,Georgia,serif;font-size:1.32rem;font-weight:600;
+  label.qlabel{display:block;font-family:Spectral,Georgia,serif;font-size:1.14rem;font-weight:600;
     letter-spacing:-.01em;margin:0 0 4px;text-wrap:balance}
   .req{color:var(--accent);font-size:1rem}
   .help{color:var(--muted);font-size:.92rem;margin:0 0 12px}
   input[type=text],input[type=number],input[type=tel],input[type=email],textarea,select{
     width:100%;font:inherit;font-size:1.05rem;color:var(--fg);background:var(--surface);
     border:1.5px solid var(--line);border-radius:12px;padding:13px 14px;margin-top:6px}
-  textarea{min-height:150px;resize:vertical}
+  textarea{min-height:92px;resize:vertical}
   input.short{max-width:200px}
   input:focus,textarea:focus,select:focus,.opt:focus-visible{outline:none;border-color:var(--focus);
     box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
@@ -109,7 +114,7 @@ const inc        = (a,k,v) => Array.isArray(a[k]) && a[k].includes(v);
 
 const SCALE = ['Never','Once a month','Once a week','Multiple times a week','Daily'];
 /* Fields NOT required (everything else shows a *). Flip any of these as we decide. */
-const OPTIONAL = new Set(['occupation','partnerName','anythingElse','spouseCell','spouseEmail','dateOfMarriage',
+const OPTIONAL = new Set(['occupation','partnerName','anythingElse','spouseCell','spouseEmail',
  'spouseWillingWhy','chronic','sleep','pcp','lastExam','examResults','upsets','medicationWhat','drugsExplain',
  'dsm','arrestedExplain','physHealthOther','denom','attendance','religiousChanges','testimony',
  'hrsGames','hrsInternet','hrsSocial','checklistOther']);
@@ -122,133 +127,132 @@ const CHECKLIST = ['Abuse','Anger','Anxiety','Apathy','Bitterness','Children','C
  'Sex','Sexual Sin','Suicide (thoughts of)','Time Wasting','Other'];
 
 /* ---------- schema ---------- */
-const STEPS = [
+const SECTIONS = [
   {special:'welcome'},
-  {tag:'Personal Identification', fields:[
-    {id:'name',type:'text',label:'Name',help:'Your counselor already entered this — just check it.',value:'Jane Doe (example)'},
+  {page:'you',tag:'Personal Identification', fields:[
+    {id:'name',type:'text',label:'Name',help:a=>carried?'From the first page. Fix it if anything is off.':'',placeholder:'First and last name'},
     {id:'age',type:'number',label:'Age',short:true},
     {id:'sex',type:'radio',label:'Sex',options:['Male','Female']},
     {id:'referredBy',type:'text',label:'Referred here by'},
   ]},
-  {tag:'Personal Identification', fields:[
+  {page:'you',tag:'Personal Identification', fields:[
     {id:'address',type:'text',label:'Address'},
-    {id:'state',type:'text',label:'State'},
-    {id:'zip',type:'text',label:'Zip'},
+    {id:'state',half:true,type:'text',label:'State'},
+    {id:'zip',half:true,type:'text',label:'Zip'},
     {id:'occupation',type:'text',label:'Occupation',help:'Optional.'},
   ]},
-  {tag:'Personal Identification', fields:[
+  {page:'you',tag:'Personal Identification', fields:[
     {id:'marital',type:'radio',label:'Marital Status',options:['Single','Dating','Married','Separated','Divorced','Widowed'],help:'This decides what we ask next.'},
   ]},
   // Roby 10/14: EVERY status answers "Have you ever been" first; each box checked gets how many / when / what happened.
-  {tag:'Relationship history', fields:[
+  {page:'rel',tag:'Relationship history', fields:[
     // Married (Roby 10/14): Separated · Divorced · Widowed - no Engaged (they obviously were).
     {id:'everEngaged',type:'radio',label:'Have you ever been engaged?',options:['Yes','No'],help:'An engagement that ended without a wedding.',showIf:single},
     {id:'everBeen',type:'checkbox',label:'Have you ever been… (check all that apply)',showIf:a=>!single(a)&&!divWid(a),
      options:a=>married(a)?['Separated','Divorced','Widowed','None of these']:sep(a)?['Divorced','Widowed','None of these']:['Engaged','Divorced','Widowed','None of these'],
      help:a=>(married(a)||sep(a))?'':'"Engaged" here means an engagement that ended without a wedding.'},
   ]},
-  {tag:'Relationship history', showIf:a=>inc(a,'everBeen','Separated'), fields:[
+  {page:'rel',tag:'Relationship history', showIf:a=>inc(a,'everBeen','Separated'), fields:[
     {id:'everSepWhen',type:'text',label:'Separated — when?'},
     {id:'everSepWhat',type:'textarea',label:'What happened?'},
   ]},
-  {tag:'Relationship history', showIf:a=>single(a)?a.everEngaged==='Yes':(!divWid(a)&&inc(a,'everBeen','Engaged')), fields:[
+  {page:'rel',tag:'Relationship history', showIf:a=>single(a)?a.everEngaged==='Yes':(!divWid(a)&&inc(a,'everBeen','Engaged')), fields:[
     {id:'engagedWhen',type:'text',label:'Engaged — when?'},
     {id:'engagedWhat',type:'textarea',label:'What happened?'},
     {id:'engagedCount',type:'number',label:'How many engagements ended without a wedding?',short:true},
   ]},
-  {tag:'Relationship history', showIf:divWid, fields:[
+  {page:'rel',tag:'Relationship history', showIf:divWid, fields:[
     {id:'dwWhen',type:'text',label:a=>a.marital==='Widowed'?'When did your spouse pass away?':'When did your divorce happen?'},
     {id:'dwWhat',type:'textarea',label:'What happened?'},
     {id:'timesMarriedDW',type:'number',label:'How many times have you been married?',short:true},
   ]},
-  {tag:'Relationship history', showIf:a=>!single(a)&&!divWid(a)&&inc(a,'everBeen','Divorced'), fields:[
+  {page:'rel',tag:'Relationship history', showIf:a=>!single(a)&&!divWid(a)&&inc(a,'everBeen','Divorced'), fields:[
     {id:'divorcedWhen',type:'text',label:'Divorced — when?'},
     {id:'divorcedWhat',type:'textarea',label:'What happened?'},
     {id:'divorcedCount',type:'number',label:'How many divorces?',short:true,showIf:a=>!married(a)&&!sep(a)},
   ]},
-  {tag:'Relationship history', showIf:a=>!single(a)&&!divWid(a)&&inc(a,'everBeen','Widowed'), fields:[
+  {page:'rel',tag:'Relationship history', showIf:a=>!single(a)&&!divWid(a)&&inc(a,'everBeen','Widowed'), fields:[
     {id:'widowedWhen',type:'text',label:'Widowed — when?'},
     {id:'widowedWhat',type:'textarea',label:'What happened?'},
     {id:'widowedCount',type:'number',label:'How many times have you lost a spouse?',short:true,showIf:a=>!married(a)&&!sep(a)},
   ]},
   // Separated (Roby 10/14): ALWAYS asked, whatever they checked - this separation + times married.
-  {tag:'Separation', showIf:sep, fields:[
+  {page:'rel',tag:'Separation', showIf:sep, fields:[
     {id:'sepTimes',type:'number',label:'How many times have you been separated?',short:true},
     {id:'sepWhen',type:'text',label:'When did this separation happen?'},
     {id:'sepWhat',type:'textarea',label:'What happened?'},
     {id:'timesMarriedSep',type:'number',label:'How many times have you been married (counting this marriage)?',short:true},
   ]},
-  {tag:'Relationship history', showIf:a=>married(a)&&(inc(a,'everBeen','Divorced')||inc(a,'everBeen','Widowed')), fields:[
+  {page:'rel',tag:'Relationship history', showIf:a=>married(a)&&(inc(a,'everBeen','Divorced')||inc(a,'everBeen','Widowed')), fields:[
     {id:'timesMarried',type:'number',label:'How many times have you been married (counting this marriage)?',short:true},
   ]},
-  {tag:'Relationship', showIf:dating, fields:[
+  {page:'rel',tag:'Relationship', showIf:dating, fields:[
     {id:'partnerName',type:'text',label:"The person you're dating — their name"},
     {id:'partnerWilling',type:'radio',label:'Is the person you’re dating willing to come for counseling?',options:['Yes','No','Uncertain']},
     {id:'partnerFavor',type:'radio',label:'Are they in favor of your coming?',options:['Yes','No','Uncertain']},
   ]},
-  {tag:'Marriage & Family Information', showIf:hasSpouse, fields:[
+  {page:'spouse',tag:'Marriage & Family Information', showIf:hasSpouse, fields:[
     {id:'spouseName',type:'text',label:'Spouse'},
     {id:'spouseWilling',type:'radio',label:'Is your spouse willing to come for counseling?',options:['Yes','No','Uncertain','Not applicable']},
     {id:'spouseWillingWhy',type:'text',label:'If no or uncertain, explain',showIf:a=>['No','Uncertain'].includes(a.spouseWilling)},
     {id:'spouseFavor',type:'radio',label:'Is your spouse in favor of your coming?',options:['Yes','No','Uncertain']},
   ]},
-  {tag:'Marriage & Family Information', showIf:hasSpouse, fields:[
+  {page:'spouse',tag:'Marriage & Family Information', showIf:hasSpouse, fields:[
     {id:'yearsMarried',type:'number',label:'How many years have you been married?',short:true},
     {id:'howMet',type:'textarea',label:'Briefly describe how you two met and your dating experience',help:'Where you met — a club, church, school — helps us understand the story.'},
   ]},
-  {tag:'Separation', showIf:sep, fields:[
+  {page:'spouse2',tag:'Separation', showIf:sep, fields:[
     {id:'livingTogether',type:'radio',label:'Are you currently living together?',options:['Yes','No']},
   ]},
-  {tag:'Marriage & Family Information', showIf:hasSpouse, fields:[
-    {id:'spouseCell',type:'tel',label:"Spouse's cell phone"},
-    {id:'spouseEmail',type:'email',label:"Spouse's email"},
-    {id:'dateOfMarriage',type:'text',label:'Date of marriage'},
+  {page:'spouse2',tag:'Marriage & Family Information', showIf:hasSpouse, fields:[
+    {id:'spouseCell',half:true,type:'tel',label:"Spouse's cell phone"},
+    {id:'spouseEmail',half:true,type:'email',label:"Spouse's email"},
     {id:'mayContactSpouse',type:'radio',label:'May we contact your spouse for more context?',options:['Yes','No']},
   ]},
   // Roby 10/14: NO generic "married before?" gate after status - married/separated/divorced/widowed
   // obviously have been. Status goes straight to its own questions; the OG PDI marriage-history
   // questions only make sense with a CURRENT spouse.
-  {tag:'Marriage history', showIf:hasSpouse, fields:[
+  {page:'spouse2',tag:'Marriage history', showIf:hasSpouse, fields:[
     {id:'spousePrevMarried',type:'radio',label:'Has your spouse been previously married?',options:['Yes','No']},
     {id:'everSeparated',type:'radio',label:'Have the two of you ever been separated?',options:['Yes','No'],showIf:a=>!sep(a)&&!married(a)},
     {id:'everDivorceFiled',type:'radio',label:'Have you or your spouse ever filed for divorce?',options:['Yes','No']},
   ]},
 
-  {tag:'What brings you here', fields:[
+  {page:'issue',tag:'What brings you here', fields:[
     {id:'problem',type:'textarea',label:'What is your problem? (What brings you here?)'},
     {id:'doneAbout',type:'textarea',label:'What have you done about the problem?'},
   ]},
-  {tag:'What brings you here', fields:[
+  {page:'issue',tag:'What brings you here', fields:[
     {id:'wantUsToDo',type:'textarea',label:'What do you want us to do?'},
     {id:'anythingElse',type:'textarea',label:'Is there any other information we should know?',help:'Optional.'},
   ]},
-  {tag:'What brings you here', fields:[
+  {page:'checklist',tag:'What brings you here', fields:[
     {id:'checklist',type:'checkbox',label:'Problem Checklist — select all that apply',options:CHECKLIST,grid:true},
     {id:'checklistOther',type:'text',label:'If "Other," explain',showIf:a=>inc(a,'checklist','Other')},
   ]},
 
-  {tag:'Family', fields:[
+  {page:'family',tag:'Family', fields:[
     {id:'children',type:'radio',label:'Do you have any children?',options:['Yes','No']},
     {id:'childrenList',type:'textarea',label:'Please list names, ages, and genders',help:'Note if any are married, deceased, or from another relationship.',showIf:hasKids},
     {id:'relChildren',type:'textarea',label:'Describe your relationship with your children',showIf:hasKids},
   ]},
-  {tag:'Family', fields:[
+  {page:'family',tag:'Family', fields:[
     {id:'relParents',type:'textarea',label:'Describe your relationship with your parents'},
     {id:'relInLaws',type:'textarea',label:'Describe your relationship with your in-laws',showIf:everMar},
   ]},
 
-  {tag:'Health Information', fields:[
+  {page:'health',tag:'Health Information', fields:[
     {id:'physHealth',type:'radio',label:'How would you rate your physical health?',options:['Very Good','Average','Declining','Other']},
     {id:'physHealthOther',type:'text',label:'If "Other," explain',showIf:a=>a.physHealth==='Other'},
     {id:'chronic',type:'textarea',label:'Please list any chronic conditions, important illnesses, injuries or handicaps'},
     {id:'sleep',type:'text',label:'How much restful sleep do you generally get at night?'},
   ]},
-  {tag:'Health Information', fields:[
+  {page:'health',tag:'Health Information', fields:[
     {id:'pcp',type:'text',label:"Primary care physician's name and address"},
-    {id:'lastExam',type:'text',label:'Date of last medical examination'},
-    {id:'examResults',type:'text',label:'Results'},
+    {id:'lastExam',half:true,type:'text',label:'Date of last medical examination'},
+    {id:'examResults',half:true,type:'text',label:'Results'},
   ]},
-  {tag:'Health Information', fields:[
+  {page:'health2',tag:'Health Information', fields:[
     {id:'medication',type:'radio',label:'Are you presently taking medication?',options:['Yes','No']},
     {id:'medicationWhat',type:'textarea',label:'Which medication(s), and the reason?',showIf:a=>a.medication==='Yes'},
     {id:'drugs',type:'radio',label:'Have you ever used drugs for anything other than medical purposes?',options:['Yes','No']},
@@ -256,7 +260,7 @@ const STEPS = [
     {id:'alcohol',type:'text',label:'Do you drink alcoholic beverages? How often and how much?'},
     {id:'smoke',type:'text',label:'Do you smoke? How often and how much?'},
   ]},
-  {tag:'Health Information', fields:[
+  {page:'health2',tag:'Health Information', fields:[
     {id:'upsets',type:'textarea',label:"Briefly describe any severe emotional upsets you've had"},
     {id:'seenCounselor',type:'radio',label:'Have you ever seen a psychiatrist or counselor?',options:['Yes','No']},
     {id:'dsm',type:'text',label:'Any diagnosis given? And the date of your last visit?',showIf:a=>a.seenCounselor==='Yes'},
@@ -264,42 +268,55 @@ const STEPS = [
     {id:'arrestedExplain',type:'text',label:'Please explain',showIf:a=>a.arrested==='Yes'},
   ]},
 
-  {tag:'Spiritual', fields:[
+  {page:'church',tag:'Spiritual', fields:[
     {id:'denom',type:'text',label:'Denominational preference',help:'Optional.'},
     {id:'attendChurch',type:'radio',label:'Do you attend church?',options:['Yes','No']},
     {id:'attendChurchWhich',type:'text',label:'Which church do you attend?',showIf:a=>a.attendChurch==='Yes'},
     {id:'isMember',type:'radio',label:'Are you a member?',options:['Yes','No'],showIf:a=>a.attendChurch==='Yes'},
-    {id:'attendance',type:'radio',label:'Church attendance per month',options:['0','1','2','3','4','5','6','7','8','9','10+'],grid:true,showIf:a=>a.attendChurch==='Yes'},
+    {id:'attendance',type:'radio',label:'Church attendance per month',options:['0','1','2','3','4','5','6','7','8','9','10+'],showIf:a=>a.attendChurch==='Yes'},
   ]},
-  {tag:'Spiritual', fields:[
+  {page:'church',tag:'Spiritual', fields:[
     {id:'believeGod',type:'radio',label:'Do you believe in God?',options:['Yes','No','Unsure']},
     {id:'christian',type:'radio',label:'Are you a Christian?',options:['Yes','No','Unsure']},
     {id:'pray',type:'radio',label:'Do you pray?',options:SCALE},
     {id:'readBible',type:'radio',label:'How often do you read the Bible?',options:SCALE},
   ]},
-  {tag:'Spiritual', fields:[
+  {page:'last',tag:'Spiritual', fields:[
     {id:'religiousChanges',type:'textarea',label:'Explain recent changes in your religious life, if any'},
     {id:'testimony',type:'textarea',label:'Briefly, your testimony of salvation',help:'Optional.'},
   ]},
 
-  {tag:'Money & time', fields:[
+  {page:'last',tag:'Money & time', fields:[
     {id:'debt',type:'radio',label:'Do you have significant debt?',options:['Yes','No']},
     {id:'debtAmount',type:'text',label:'If yes, about how much?',showIf:a=>a.debt==='Yes'},
     {id:'moneyStruggle',type:'radio',label:'Is money a source of struggle in your life?',options:['Yes','No']},
     {id:'hrsGames',type:'number',label:'On an average day, hours spent on games?',short:true},
-    {id:'hrsInternet',type:'number',label:'…on the internet?',short:true},
-    {id:'hrsSocial',type:'number',label:'…on social media?',short:true},
+    {id:'hrsInternet',half:true,type:'number',label:'…on the internet?',short:true},
+    {id:'hrsSocial',half:true,type:'number',label:'…on social media?',short:true},
   ]},
 
   {special:'review'},
   {special:'done'},
 ];
 
+/* Sections that share a page key are shown together (Nate, 10/20: fewer pages). */
+const STEPS = SECTIONS.reduce((out,s)=>{
+  const last=out[out.length-1];
+  if(s.special) out.push(s);
+  else if(last&&last.page===s.page) last.sections.push(s);
+  else out.push({page:s.page,sections:[s]});
+  return out;
+},[]);
+const secVisible = s=>(!s.showIf||s.showIf(answers))&&s.fields.some(fieldVisible);
+STEPS.forEach(p=>{ if(p.sections) p.showIf=()=>p.sections.some(secVisible); });
+
 /* ---------- state ---------- */
-const KEY='gcc-intake-sandbox';
+const KEY='gcc-intake-v2';
 let answers={}, i=0;
+const carried=(()=>{try{return localStorage.getItem(KEY+'-name')||'';}catch(e){return '';}})();
 try{answers=JSON.parse(localStorage.getItem(KEY))||{};}catch(e){answers={};}
 try{const si=parseInt(localStorage.getItem(KEY+'-i'));if(!isNaN(si))i=si;}catch(e){}
+if(answers.name==null&&carried)answers.name=carried;
 function save(){try{localStorage.setItem(KEY,JSON.stringify(answers));localStorage.setItem(KEY+'-i',i);}catch(e){}}
 
 /* visible steps */
@@ -339,7 +356,7 @@ function render(){
       <p class="welcome-lede" style="font-size:.9rem;margin-top:18px">
       <button class="link" id="restart">Start over (sandbox)</button></p></div>`;
     backBtn.style.visibility='hidden'; nextBtn.style.visibility='hidden'; countEl.textContent='';
-    document.getElementById('restart').onclick=()=>{answers={};i=0;save();nextBtn.style.visibility='visible';render();};
+    document.getElementById('restart').onclick=()=>{answers=carried?{name:carried}:{};i=0;save();nextBtn.style.visibility='visible';render();};
     return;
   }
 
@@ -347,10 +364,11 @@ function render(){
   backBtn.style.visibility = vIndex>0 ? 'visible':'hidden';
   nextBtn.textContent='Continue';
   countEl.textContent=`${vIndex} of ${v.length-2}`;
-  if(step.tag) card.insertAdjacentHTML('beforeend',`<p class="step-tag">${esc(step.tag)}</p>`);
-
-  step.fields.filter(fieldVisible).forEach(f=>{
-    const wrap=document.createElement('div'); wrap.className='q';
+  let lastTag='';
+  step.sections.filter(secVisible).forEach(sec=>{
+  if(sec.tag!==lastTag){ card.insertAdjacentHTML('beforeend',`<p class="step-tag">${esc(sec.tag)}</p>`); lastTag=sec.tag; }
+  sec.fields.filter(fieldVisible).forEach(f=>{
+    const wrap=document.createElement('div'); wrap.className='q'+(f.half?' half':'');
     const Hlp = typeof f.help==='function' ? f.help(answers) : f.help;
     const opt = (Hlp?`<p class="help">${esc(Hlp)}</p>`:'');
     const L = typeof f.label==='function' ? f.label(answers) : f.label;
@@ -362,7 +380,7 @@ function render(){
       const multi=f.type==='checkbox';
       const cur=answers[f.id]|| (multi?[]:'');
       wrap.innerHTML=`<label class="qlabel">${esc(L)}${reqMark(f)}</label>${opt}
-        <div class="opts ${f.grid?'grid':''}"></div>`;
+        <div class="opts ${f.grid?'grid':'row'}"></div>`;
       const box=wrap.querySelector('.opts');
       const optsList = typeof f.options==='function' ? f.options(answers) : f.options;
       optsList.forEach(o=>{
@@ -382,18 +400,18 @@ function render(){
       });
     } else {
       wrap.innerHTML=`<label class="qlabel" for="${f.id}">${esc(L)}${reqMark(f)}</label>${opt}
-        <input id="${f.id}" class="${f.short?'short':''}" type="${f.type}" value="${esc(answers[f.id]!=null?answers[f.id]:(f.value&&!answers.hasOwnProperty(f.id)?f.value:''))}">`;
+        <input id="${f.id}" class="${f.short?'short':''}" type="${f.type}" placeholder="${esc(f.placeholder||'')}" value="${esc(answers[f.id]!=null?answers[f.id]:'')}">`;
       const inp=wrap.querySelector('input');
-      if(f.value&&!answers.hasOwnProperty(f.id)){answers[f.id]=f.value;}
       inp.oninput=e=>{answers[f.id]=e.target.value;save();};
     }
     card.appendChild(wrap);
+  });
   });
 }
 
 function renderReview(){
   const groups={};
-  STEPS.forEach(s=>{ if(!s.fields)return; if(s.showIf&&!s.showIf(answers))return;
+  SECTIONS.forEach(s=>{ if(!s.fields)return; if(s.showIf&&!s.showIf(answers))return;
     s.fields.filter(fieldVisible).forEach(f=>{
       const val=answers[f.id]; if(val==null||val===''||(Array.isArray(val)&&!val.length))return;
       (groups[s.tag]=groups[s.tag]||[]).push([typeof f.label==='function'?f.label(answers):f.label, Array.isArray(val)?val.join(', '):val]);
@@ -420,7 +438,6 @@ function go(dir){
 }
 nextBtn.onclick=()=>go(1);
 backBtn.onclick=()=>go(-1);
-document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName!=='TEXTAREA'){e.preventDefault();go(1);}});
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 render();
 </script>
