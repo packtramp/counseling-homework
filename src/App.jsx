@@ -1,8 +1,9 @@
-import { useState, useEffect, useRef } from 'react';
+import { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { useIdleLogout } from './hooks/useIdleLogout';
 import { auth } from './config/firebase';
+import { safeNext } from './utils/intakeApi';
 import Login from './pages/Login';
 import UnifiedDashboard from './pages/UnifiedDashboard';
 import TermsOfService from './pages/TermsOfService';
@@ -16,6 +17,10 @@ import JournalingRoute from './pages/JournalingRoute';
 import TopHeader from './components/TopHeader';
 import BottomNav from './components/BottomNav';
 import './App.css';
+
+// Loaded only when someone opens a form, so the everyday app stays the same size.
+const IntakePage = lazy(() => import('./pages/IntakePage'));
+const IntakePrint = lazy(() => import('./pages/IntakePrint'));
 
 function EmailVerifyGate() {
   const { user, logout } = useAuth();
@@ -135,13 +140,16 @@ function PendingApproval() {
 
 function ProtectedRoute({ children }) {
   const { user, userProfile, loading } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return <div className="loading">Loading...</div>;
   }
 
   if (!user) {
-    return <Navigate to="/login" />;
+    // Links in intake emails land here signed out: come back to that page after signing in.
+    const next = safeNext(location.pathname + location.search);
+    return <Navigate to={next === '/' ? '/login' : `/login?next=${encodeURIComponent(next)}`} />;
   }
 
   if (!user.emailVerified) {
@@ -189,6 +197,10 @@ function App() {
           <Route path="/privacy" element={<PrivacyPolicy />} />
           <Route path="/help" element={<HelpPage />} />
           <Route path="/sms-optin" element={<SmsOptIn />} />
+          <Route path="/intake" element={<ProtectedRoute><Suspense fallback={<div className="loading">Loading...</div>}><IntakePage /></Suspense></ProtectedRoute>} />
+          <Route path="/intake/view/:counseleeId/:docId" element={<ProtectedRoute><Suspense fallback={<div className="loading">Loading...</div>}><IntakePrint /></Suspense></ProtectedRoute>} />
+          {/* old preview links (/intake/pdi, /intake/flow) */}
+          <Route path="/intake/*" element={<Navigate to="/intake" replace />} />
           <Route
             path="/heart-journal"
             element={

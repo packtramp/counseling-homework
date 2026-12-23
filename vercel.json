@@ -13,18 +13,6 @@
       "destination": "/sms-optin.html"
     },
     {
-      "source": "/intake",
-      "destination": "/intake.html"
-    },
-    {
-      "source": "/intake/flow",
-      "destination": "/intake-flow.html"
-    },
-    {
-      "source": "/intake/pdi",
-      "destination": "/intake-pdi.html"
-    },
-    {
       "source": "/((?!api/).*)",
       "destination": "/"
     }

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { db } from '../config/firebase';
+import { safeNext } from '../utils/intakeApi';
 import { doc, setDoc, updateDoc, getDoc, deleteDoc, deleteField, serverTimestamp, collection, addDoc } from 'firebase/firestore';
 // Email verification is sent server-side via notify-signup API (Resend)
 
@@ -141,7 +142,7 @@ export default function Login() {
           console.log('Could not update lastLogin:', e.message);
         }
       }
-      navigate('/');
+      navigate(safeNext(searchParams.get('next')));
     } catch (err) {
       if (isSignup) {
         if (err.code === 'auth/email-already-in-use') {

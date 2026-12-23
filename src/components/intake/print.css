@@ -1,0 +1,66 @@
+/* Counselor's copy of a finished form. Phone: one readable column. Wide screen + paper: the approved
+   one-page sheet, every size relative to --fs so it can shrink to fit. */
+.pv-page { width: 100%; min-height: 100vh; background: #fff; color: #1c2522; text-align: left; }
+.pv-page * { box-sizing: border-box; }
+.pv-bar { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; padding: 8px 14px; background: #2c5282; }
+.pv-bar button { width: auto; padding: .5rem 1rem; background: rgba(255, 255, 255, .2); color: #fff; }
+.pv-none, .fitnote { padding: 16px; color: #5d6a65; }
+.fitnote { text-align: center; font-size: .8rem; }
+
+.pv { --fs: 15px; font: var(--fs)/1.4 "Segoe UI", Calibri, Arial, sans-serif; padding: 14px; overflow-wrap: anywhere; }
+.pv .top { border-bottom: 2px solid #0b4d42; padding-bottom: .3em; margin-bottom: .55em; }
+.pv .top h1 { font: 600 1.4em Georgia, serif; margin: 0; color: #0b4d42; }
+.pv .meta { color: #5d6a65; }
+.pv .box { border: 1px solid #c9d3cd; border-radius: 4px; padding: .4em .6em; margin-bottom: .55em; break-inside: avoid; }
+.pv .box h2 { font: 700 .93em "Segoe UI", sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #0b4d42; margin: 0 0 .35em; border-bottom: 1px solid #e3e9e5; padding-bottom: .25em; }
+.pv dl { margin: 0; }
+.pv dl > div { display: grid; grid-template-columns: minmax(0, 11em) minmax(0, 1fr); gap: 0 .75em; }
+.pv dt { color: #5d6a65; }
+.pv dd { margin: 0; font-weight: 600; }
+.pv .idbar { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25em 1.6em; }
+.pv .idbar h2 { width: 100%; }
+.pv .idbar span { font-weight: 600; }
+.pv .idbar i { font-style: normal; font-weight: 400; color: #5d6a65; margin-right: .3em; }
+.pv .chips { display: flex; flex-wrap: wrap; gap: .35em; }
+.pv .chip { border: 1px solid #0b4d42; color: #0b4d42; border-radius: 99px; padding: 0 .75em; font-weight: 600; }
+.pv h3 { font: 700 1em "Segoe UI", sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #0b4d42; margin: .6em 0 .2em; border-bottom: 1px solid #c9d3cd; padding-bottom: .1em; break-after: avoid; }
+.pv .ask { font-weight: 700; color: #1f4f8a; margin: .25em 0 0; break-after: avoid; }
+.pv .a { margin: 0 0 .3em; white-space: pre-line; orphans: 2; widows: 2; }
+.pv .signed { margin-top: .8em; }
+.pv .signed p { margin: .2em 0; }
+.pv .signed img { display: block; height: 7em; max-width: 100%; object-fit: contain; object-position: left; border-bottom: 1px solid #1c2522; }
+.pv.measure { position: absolute; left: -9999px; top: 0; visibility: hidden; }
+.pv-page { position: relative; overflow-x: clip; }
+
+/* The letter sheet: hidden measuring copy, wide screens, and paper all use exactly the same rules. */
+@media screen { .pv.measure { width: 7.84in; padding: 0; --fs: 12pt; line-height: 1.25; } }
+@media print {
+  @page { size: letter; margin: 0.28in 0.33in; }
+  .pv-bar, .fitnote, .pv.measure { display: none; }
+  .pv { padding: 0; --fs: var(--print-fs); line-height: 1.25; }
+}
+@media screen and (min-width: 800px) { .pv:not(.measure) { width: 7.84in; margin: 0 auto; padding: 14px 0; --fs: var(--print-fs); line-height: 1.25; } }
+@media screen and (min-width: 800px), print {
+  .pv .top { display: flex; justify-content: space-between; align-items: flex-end; gap: 1em; }
+  .pv .top h1 { font-size: 1.62em; }
+  .pv .meta { text-align: right; flex: none; }
+  .pv .idbar { gap: .25em 2.2em; }
+  .pv .idbar h2 { width: auto; border: 0; margin: 0 .75em 0 0; padding: 0; }
+  .pv .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55em; }
+  .pv .grid2 > .box:only-child { grid-column: 1 / -1; }
+  .pv dl > div { line-height: 1.2; }
+  .pv .flow, .pv .consent { column-count: 2; column-gap: 2em; column-rule: 1px solid #e3e9e5; line-height: 1.24; }
+  .pv .flow section:first-child h3, .pv .consent section:first-child h3 { margin-top: 0; }
+}
+@media screen {
+  .pv.measure .top { display: flex; justify-content: space-between; align-items: flex-end; gap: 1em; }
+  .pv.measure .top h1 { font-size: 1.62em; }
+  .pv.measure .meta { text-align: right; flex: none; }
+  .pv.measure .idbar { gap: .25em 2.2em; }
+  .pv.measure .idbar h2 { width: auto; border: 0; margin: 0 .75em 0 0; padding: 0; }
+  .pv.measure .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55em; }
+  .pv.measure .grid2 > .box:only-child { grid-column: 1 / -1; }
+  .pv.measure dl > div { line-height: 1.2; }
+  .pv.measure .flow, .pv.measure .consent { column-count: 2; column-gap: 2em; column-rule: 1px solid #e3e9e5; line-height: 1.24; }
+  .pv.measure .flow section:first-child h3, .pv.measure .consent section:first-child h3 { margin-top: 0; }
+}
