@@ -71,15 +71,16 @@ async function answer(page, marital, skip = []) {
     }
   }
 }
-async function walkPdi(page, marital, { skip = [], shots = false, leaveAt = -1 } = {}) {
+async function walkPdi(page, marital, { skip = [], shots = false, leaveAt = -1, words = {} } = {}) {
   const seen = [];
   for (let i = 0; i < 25; i++) {
     if (await page.locator('.rev').count()) return seen;
     for (const q of await page.locator('.q').all()) seen.push((await q.getAttribute('id')).slice(2));
+    for (const [id, v] of Object.entries(words)) if (await page.locator(`#${id}`).count()) await page.fill(`#${id}`, v);
     await answer(page, marital, skip);
     for (const q of await page.locator('.q').all()) { const id = (await q.getAttribute('id')).slice(2); if (!seen.includes(id)) seen.push(id); }
     await fits(page, `${marital} PDI screen ${i + 1}`, '.intake');
-    if (shots) await shot(page, `person-pdi-${i + 1}`, true);
+    if (shots) await shot(page, `${shots === true ? 'person-pdi' : shots}-${i + 1}`, true);
     if (i === leaveAt) return seen;
     const before = await page.locator('main').innerText();
     await page.getByRole('button', { name: 'Continue' }).click();
@@ -117,6 +118,22 @@ const openPerson = async (page, name) => {
   await page.locator('.forms-row').waitFor();
   await page.waitForFunction(() => !document.querySelector('.forms-row-text').innerText.includes('…'));
 };
+/** Open a finished Short PDI as the counselor: the 3 answers, how to reach them, and no box for what wasn't asked. */
+async function openShort(page, name, boxes, file) {
+  await openPerson(page, name);
+  await page.locator('.forms-row').click();
+  await page.locator('.forms-item', { hasText: 'Short PDI' }).getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('heading', { name: `Personal Data Inventory (short) — ${name}` }).first().waitFor();
+  await page.waitForTimeout(300);
+  await fits(page, 'short print view');
+  const sheet = page.locator('.pv:not(.measure)');
+  ok(await sheet.locator('.qa').count() === 3, 'short sheet has the 3 questions');
+  const got = await sheet.locator('.box h2').allInnerTexts();
+  ok(got.map((t) => t.toUpperCase()).join('|') === boxes.join('|'), `short sheet boxes: ${got}`);
+  ok(await page.locator('.fitnote').innerText() === 'Prints at 12pt on one page', 'short prints full size on one page');
+  await shot(page, file, true);
+  await page.pdf({ preferCSSPageSize: true, path: path.join(SHOTS, `${file}.pdf`) });
+}
 const rowSays = async (page, text) => { try { await page.waitForFunction((t) => document.querySelector('.forms-row-text')?.innerText.trim() === t, text, { timeout: 6000 }); ok(true); } catch { ok(false, `row says "${await page.locator('.forms-row-text').innerText()}", wanted "${text}"`); } };
 const tick = (page, label) => page.locator('.intake-tick', { hasText: label }).locator('input').click();
 
@@ -160,15 +177,24 @@ for (const [status, want] of Object.entries(EXPECT)) {
   await p.getByRole('button', { name: /Continue to the questions/ }).click();
   await p.getByText("Let's start with your story.").waitFor();
   if (main) await shot(p, 'person-pdi-welcome');
+  if (status === 'Dating') { ok(await p.getByText('3 short steps, about 3 minutes.').count() === 1, 'short welcome'); await shot(p, 'short-0-welcome', true); }
   await p.getByRole('button', { name: 'Begin' }).click();
   ok(await p.inputValue('#name') === name, 'name prefilled');
 
   if (status === 'Dating') {             // short first, then full with the short answers still there
-    const s = await walkPdi(p, status);
-    ok(!s.includes('everBeen') && s.includes('checklist'), 'short has no relationship questions');
+    ok(await p.inputValue('#phone') === '2565550100' && await p.inputValue('#email') === 'robdorsett+dating@gmail.com', 'phone and email prefilled');
+    ok((await p.locator('.count').innerText()).includes('Step 1 of 3'), 'short counts 3 steps');
+    const s = await walkPdi(p, status, { shots: 'short', skip: ['checklist'], words: { problem: 'Typed in the short one', phone: '2565550123' } });
+    ok([...new Set(s)].join() === 'name,phone,email,problem,doneAbout,wantUsToDo,checklist', `short asked only ${[...new Set(s)]}`);
+    ok(await p.locator('.skipped').count() === 0, 'skipped checklist is not listed as missing');
+    await rowSays(casey, 'Forms: Waiver done, PDI 3 of 3');
+    await fits(p, 'short review', '.intake'); await shot(p, 'short-5-review', true);
     await p.getByRole('button', { name: 'Submit' }).click();
     await p.getByText('Thank you, Dating.').waitFor();
     await rowSays(casey, 'Forms: Waiver done, PDI done');
+    await openShort(casey, name, ['PERSONAL IDENTIFICATION'], 'short-6-counselor-open');
+    ok((await casey.locator('.pv').first().innerText()).includes('2565550123'), 'counselor sees the corrected phone');
+    await openPerson(casey, name);
     await casey.locator('.forms-row').click();
     ok(await casey.locator('.intake-tick', { hasText: 'Short PDI' }).locator('input').isDisabled(), 'short cannot be sent again');
     await tick(casey, 'Full PDI');
@@ -178,7 +204,7 @@ for (const [status, want] of Object.entries(EXPECT)) {
     await p.goto(SITE + '/');
     await p.getByText('Your counselor sent you forms.').click();
     await p.getByRole('button', { name: 'Begin' }).click();
-    ok(await p.inputValue('#address') === 'Test answer address', 'short answers carried into full');
+    ok(await p.inputValue('#name') === name && await p.locator('#phone').count() === 0, 'full is still full');
   }
   let seen;
   if (main) {                            // leave halfway, come back on the same step
@@ -226,6 +252,7 @@ for (const [status, want] of Object.entries(EXPECT)) {
   await casey.waitForTimeout(300);
   await fits(casey, 'print view');
   if (main) await shot(casey, 'counselor-6-open-pdi');
+  if (status === 'Dating') ok((await casey.locator('.pv').first().innerText()).includes('Typed in the short one'), 'short answers carried into full');
   const note = await casey.locator('.fitnote').innerText();
   const pdf = await casey.pdf({ preferCSSPageSize: true, path: path.join(SHOTS, `pdi-${who}.pdf`) });
   // The approved rule: shrink to one page, but never below 8pt; past that it runs to a second page and says so.
@@ -271,6 +298,8 @@ if (!only || only === 'invite') {
   await walkPdi(p, 'Married');
   await p.getByRole('button', { name: 'Submit' }).click();
   await p.getByText('Thank you, Newby.').waitFor();
+  await openShort(casey, 'Newby Testperson', ['PERSONAL IDENTIFICATION', 'PROBLEM CHECKLIST (CHECKED ONLY)'], 'short-7-counselor-open-with-checklist');
+  await casey.goto(SITE + '/');
   await p.goto(SITE + '/'); await p.waitForTimeout(800);
   mail = (await outbox()).slice(n + 3);
   ok(mail.length === 1 && mail[0].subject === 'Newby Testperson finished their forms', `finished email, once (${mail.map((m) => m.subject)})`);

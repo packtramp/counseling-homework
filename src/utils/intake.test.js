@@ -74,15 +74,31 @@ describe('PDI branching by marital status', () => {
 });
 
 describe('full and short', () => {
-  it('has 6 steps or 2', () => {
+  it('has 6 steps or 3', () => {
     expect(stepNames('full')).toHaveLength(6);
-    expect(stepNames('short')).toEqual(['About you', 'What brings you here']);
+    expect(stepNames('short')).toEqual(['Your details', 'What brings you here', 'Problem checklist (optional)']);
   });
-  it('short = about you, what brings you here, checklist, and never a relationship question', () => {
-    for (const marital of STATUSES) {
-      expect([...new Set(visiblePages('short', { marital }).map((p) => p.page))]).toEqual(['you', 'issue', 'issue2', 'checklist']);
+  it('short = contact details, the 3 main questions, the checklist; nothing else, whatever was answered before', () => {
+    for (const marital of [undefined, ...STATUSES]) {
+      expect(visiblePages('short', { marital }).map((p) => [p.step, p.page])).toEqual([[0, 'you'], [1, 'issue'], [1, 'issue2'], [2, 'checklist']]);
+      expect(ids('short', { marital, everBeen: ['Divorced'] })).toEqual(['name', 'phone', 'email', 'problem', 'doneAbout', 'wantUsToDo', 'checklist']);
     }
-    expect(sectionsFor('short').every((s) => sectionsFor('full').includes(s))).toBe(true);
+    expect(ids('short', { checklist: ['Other'] }).at(-1)).toBe('checklistOther');
+  });
+  it('short asks in the very words of full, and full never asks phone or email', () => {
+    for (const s of sectionsFor('short')) for (const f of s.fields) {
+      if (['phone', 'email'].includes(f.id)) expect(field(f.id)).toBeUndefined();
+      else expect(f).toMatchObject({ label: field(f.id).label, type: field(f.id).type });
+    }
+    expect(field('problem').tall && sectionsFor('short')[1].fields[0].tall).toBe(true);
+  });
+  it('the checklist may be skipped in short, not in full', () => {
+    const a = { name: 'T', phone: '1', email: 't@x.co', problem: 'p', doneAbout: 'd', wantUsToDo: 'w' };
+    expect(missingRequired('short', a)).toEqual([]);
+    expect(missingRequired('short', { ...a, checklist: ['Other'] })).toEqual([]);
+    expect(missingRequired('short', {}).map((m) => m.field.id)).toEqual(Object.keys(a));
+    expect(missingRequired('full', a).map((m) => m.field.id)).toContain('checklist');
+    expect(buildPrintModel({ kind: 'short', answers: a })).toMatchObject({ bar: [], family: [], life: [], checked: [], flow: [{ items: [['problem', expect.any(String), 'p'], ['doneAbout', expect.any(String), 'd'], ['wantUsToDo', expect.any(String), 'w']] }] });
   });
   it('step numbers run 0..n-1 in order', () => {
     for (const kind of ['full', 'short']) {
@@ -93,26 +109,27 @@ describe('full and short', () => {
   });
   it.each(STATUSES)('%s can finish both, and every asked answer survives submit and print', (marital) => {
     for (const kind of ['full', 'short']) for (const pick of [(f, o) => o[0], (f, o) => o[o.length - 1]]) {
-      const a = fillIn(kind, { marital }, (f, o) => pick(f, o));
+      const a = fillIn(kind, kind === 'full' ? { marital } : { checklist: ['Anger', 'Other'], checklistOther: 'more' }, (f, o) => pick(f, o));
       expect(missingRequired(kind, a)).toEqual([]);
       const sent = submittedAnswers(kind, cleanAnswers(a));
       expect(sent).toEqual(a);
-      const printed = JSON.stringify(buildPrintModel({ kind, answers: sent }));
+      // phone and email print from the form itself, next to these
+      const printed = JSON.stringify([buildPrintModel({ kind, answers: sent }), sent.phone, sent.email]);
       for (const [id, v] of Object.entries(sent)) for (const one of [].concat(v)) expect(printed, `${id} missing from print`).toContain(JSON.stringify(String(one)).slice(1, -1));
     }
   });
   it('lists skipped required questions, not optional ones', () => {
-    const missing = missingRequired('short', { name: 'Test', occupation: '' }).map((m) => m.field.id);
+    const missing = missingRequired('full', { name: 'Test', occupation: '' }).map((m) => m.field.id);
     expect(missing).toContain('age');
     expect(missing).not.toContain('name');
     expect(missing).not.toContain('occupation');
     expect(missingRequired('short', { name: '   ' }).map((m) => m.field.id)).toContain('name');
   });
   it('keeps short answers when full is opened later', () => {
-    const short = fillIn('short', { marital: 'Married' });
+    const short = fillIn('short', { checklist: ['Anger'] });
     const stillMissing = missingRequired('full', short).map((m) => m.field.id);
     for (const id of Object.keys(short)) expect(stillMissing).not.toContain(id);
-    expect(stillMissing).toContain('spouseName');
+    expect(missingRequired('full', { ...short, marital: 'Married' }).map((m) => m.field.id)).toContain('spouseName');
   });
 });
 
@@ -196,6 +213,11 @@ describe('the counselor\'s Forms row', () => {
     expect(formsRowText({ forms }, null)).toBe('Waiver done, PDI sent');
     expect(formsRowText({ forms }, { pdiFor: 'a', step: 3 })).toBe('Waiver done, PDI 3 of 6');
     expect(formsRowText({ forms: { ...forms, pdi: { state: 'done', kind: 'short' } } })).toBe('Waiver done, PDI done');
+  });
+  it('counts a short PDI in its own 3 steps', () => {
+    const short = { forms: { pdi: { state: 'sent', kind: 'short', sendId: 'a' } } };
+    expect(formsRowText(short, { pdiFor: 'a', step: 2 })).toBe('PDI 2 of 3');
+    expect(formStates(short, { pdiFor: 'a', step: 9 })[0]).toMatchObject({ name: 'Short PDI', step: '3 of 3' });
   });
   it('ignores progress from an earlier send and silly step numbers', () => {
     expect(formsRowText({ forms }, { pdiFor: 'old', step: 5 })).toBe('Waiver done, PDI sent');

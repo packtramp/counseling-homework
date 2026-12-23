@@ -143,21 +143,29 @@ describe('submitting answers', () => {
   it('reads the saved draft, refuses gaps, files once; short then full stays filled in', async () => {
     await send({ pdi: 'short' });
     expect((await submit()).code).toBe(400);
-    const short = filled('short');
-    await at('draft').set({ answers: { ...short, junk: 'x', spouseName: 'not asked in short' }, page: '' });
+    const short = filled('short', { name: 'Pat Test', phone: '5555550199', email: mail('pat') }); // checklist skipped
+    expect(short.checklist).toBeUndefined();
+    await at('draft').set({ answers: { ...short, email: 'nope' }, page: '' });
+    expect(await submit()).toMatchObject({ code: 400, body: { error: 'Please check your email address on the first screen.' } });
+    await at('draft').set({ answers: { ...short, junk: 'x', spouseName: 'not asked in short', age: '40' }, page: '' });
     expect((await submit()).code).toBe(200);
     const pdi = await read('pdi');
     expect(pdi).toMatchObject({ kind: 'short', answers: short });
     expect(Object.keys(pdi.answers)).not.toContain('junk');
     expect(Object.keys(pdi.answers)).not.toContain('spouseName');
+    expect(Object.keys(pdi.answers)).not.toContain('age');       // old short question: not sent...
+    expect((await read('draft')).answers.age).toBe('40');        // ...but still there for Full
+    expect(pdi).toMatchObject({ phone: '5555550199', email: mail('pat') });
     expect((await submit()).code).toBe(409);
     expect(await read('draft')).toBeTruthy();
 
     expect((await send({ pdi: 'full' })).code).toBe(200);
     expect((await read('draft')).answers.problem).toBe(short.problem);
-    await at('draft').set({ answers: filled('full', short), page: '' });
+    await at('draft').set({ answers: filled('full', { ...short, marital: 'Married' }), page: '' });
     expect((await submit()).code).toBe(200);
-    expect((await read('pdi')).kind).toBe('full');
+    const all = await read('pdi');
+    expect(all).toMatchObject({ kind: 'full', phone: '5555550199', answers: { problem: short.problem } });
+    expect(all.answers.phone).toBeUndefined();
     expect(await read('draft')).toBeUndefined();
     expect(subjects('casey')).toEqual(['Pat Test finished their forms', 'Pat Test finished their forms']); // one per send
   });
@@ -168,7 +176,7 @@ describe('counselor emails, each once', () => {
     await send({ waiver: true, pdi: 'short' });
     await sign();
     expect(subjects('casey')).toEqual([]);
-    await at('draft').set({ answers: { ...filled('short'), problem: 'VERY PRIVATE' }, page: '' });
+    await at('draft').set({ answers: { ...filled('short', { name: 'Pat Test', email: mail('pat') }), problem: 'VERY PRIVATE' }, page: '' });
     await submit();
     expect(subjects('casey')).toEqual(['Pat Test finished their forms']);
     expect(JSON.stringify(outbox)).not.toContain('VERY PRIVATE');

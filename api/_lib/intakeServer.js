@@ -242,12 +242,16 @@ async function submit(db, caller, _body, mail) {
     const answers = cleanAnswers(draft.data()?.answers);
     const missing = missingRequired(pdi.kind, answers).length;
     if (missing) throw new Refuse(400, `${missing} required question${missing === 1 ? ' still needs' : 's still need'} an answer.`);
+    // Short asks for their phone and email itself, so what they confirmed there is the latest.
+    const short = pdi.kind === 'short';
+    const contact = short ? { name: text(answers.name, 120), phone: text(answers.phone, 40), email: text(answers.email, 200) } : status.data().prefill;
+    if (short && !isLikelyEmail(contact.email)) throw new Refuse(400, 'Please check your email address on the first screen.');
     const now = Timestamp.now();
     tx.set(intakeRef(db, cid, ceid, 'pdi'), {
       kind: pdi.kind, answers: submittedAnswers(pdi.kind, answers), submittedAt: now,
-      phone: status.data().prefill?.phone || '', email: status.data().prefill?.email || '',
+      phone: contact?.phone || '', email: contact?.email || '',
     });
-    tx.update(statusRef, { 'forms.pdi.state': 'done', 'forms.pdi.doneAt': now });
+    tx.update(statusRef, { 'forms.pdi.state': 'done', 'forms.pdi.doneAt': now, ...(short && { prefill: contact }) });
     // A Short PDI keeps its draft so Full, sent later, opens filled in. After Full it has no more use.
     if (pdi.kind === 'full') tx.delete(draftRef);
   });

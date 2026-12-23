@@ -14,7 +14,7 @@ const settle = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(m
 const saved = () => store.docs[DRAFT];
 /** One browser tab with the questions open. */
 async function tab(name = 'Pat') {
-  const { result, unmount } = renderHook(() => useIntakeDraft(BASE, name));
+  const { result, unmount } = renderHook(() => useIntakeDraft(BASE, { name }));
   await settle();
   return {
     get state() { return result.current.state; },
@@ -102,7 +102,7 @@ describe('two tabs', () => {
 });
 
 describe('Submit', () => {
-  const status = { prefill: { name: 'Pat' }, forms: { pdi: { kind: 'short', sendId: 's1', state: 'sent' } } };
+  const status = { prefill: { name: 'Pat', phone: '5555550100', email: 'pat@example.com' }, forms: { pdi: { kind: 'short', sendId: 's1', state: 'sent' } } };
   const full = () => {
     let a = { name: 'Pat', marital: 'Single' };
     for (let i = 0; i < 20 && missingRequired('short', a).length; i++) for (const { field: f } of missingRequired('short', a)) {
@@ -127,6 +127,19 @@ describe('Submit', () => {
     store.hold = false; while (store.gates.length) { release(); await settle(10); }
     expect(api).toHaveBeenCalledWith('intake-submit');
     expect(JSON.stringify(saved().answers)).toContain('my latest words');
+  });
+  it('opens a Short draft begun under the old questions, fills in phone and email, and keeps the extra answers', async () => {
+    store.docs[DRAFT] = { answers: { name: 'Pat', age: '40', marital: 'Married', problem: 'p', doneAbout: 'd', wantUsToDo: 'w' }, page: 's1:you' };
+    render(<PdiWizard base={BASE} status={status} hold={() => {}} onLeave={() => {}} />);
+    await settle();
+    expect(screen.getByText('3 short steps, about 3 minutes.')).toBeTruthy();
+    fireEvent.click(screen.getByText('Pick up where I left off')); await settle();
+    expect([...document.querySelectorAll('.q input')].map((x) => [x.id, x.value])).toEqual([['name', 'Pat'], ['phone', '5555550100'], ['email', 'pat@example.com']]);
+    await toReview();
+    expect(document.querySelector('.skipped')).toBeNull();
+    fireEvent.click(screen.getByText('Submit')); await settle(10);
+    expect(api).toHaveBeenCalledWith('intake-submit');
+    expect(saved().answers).toEqual({ name: 'Pat', phone: '5555550100', email: 'pat@example.com', age: '40', marital: 'Married', problem: 'p', doneAbout: 'd', wantUsToDo: 'w' });
   });
   it('does not submit when the save failed, and says so plainly', async () => {
     await openReview(); store.fail = 'PERMISSION_DENIED: raw words';

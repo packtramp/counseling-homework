@@ -5,11 +5,12 @@
  * Where things live, all under counselors/{cid}/counselees/{ceid}/intake/ :
  *   status       server-written. What was sent, what is done, which emails went out.
  *   draft        the person's answers while they type. Only they can read or write it.
- *   progress     which step they are on ("3 of 6"). They write it, the counselor reads it. No answers.
+ *   progress     which step they are on ("3 of 6", or "2 of 3" for Short). They write it, the counselor reads it. No answers.
  *   pdi          the submitted answers. Server-written; nobody can edit it.
  *   waiver_<ref> a signed waiver. Server-written once; nobody can edit it.
  */
 import { CONSENT_VERSION } from './consentText.js';
+import { stepNames } from './intakeSchema.js';
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const REMIND_PERSON_DAYS = 3;
@@ -97,7 +98,7 @@ export function formStates(status, progress) {
   if (pdi) {
     const started = progress?.pdiFor === pdi.sendId;
     const state = pdi.state === 'done' ? 'done' : started ? 'started' : 'sent';
-    const steps = pdi.kind === 'short' ? 2 : 6;
+    const steps = stepNames(pdi.kind).length;
     const step = Math.min(steps, Math.max(1, Number(progress?.step) || 1));
     out.push({
       id: 'pdi', name: pdi.kind === 'short' ? 'Short PDI' : 'Full PDI', state, form: pdi,

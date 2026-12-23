@@ -15,7 +15,7 @@ export default function IntakeTicks({ value, onChange, forms }) {
     <fieldset className="intake-ticks">
       {row('waiver', 'Waiver', 'Consent to Counsel, signed on their phone', value.waiver, () => onChange({ ...value, waiver: !value.waiver }))}
       {row('full', 'Full PDI', swap || 'All 6 steps, about 10 minutes', value.pdi === 'full', () => onChange(togglePdi(value, 'full')))}
-      {row('short', 'Short PDI', swap || 'About them, the problem, the checklist', value.pdi === 'short', () => onChange(togglePdi(value, 'short')))}
+      {row('short', 'Short PDI', swap || 'Their 3 main questions, about 3 minutes', value.pdi === 'short', () => onChange(togglePdi(value, 'short')))}
     </fieldset>
   );
 }

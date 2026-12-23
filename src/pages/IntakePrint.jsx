@@ -16,18 +16,20 @@ function Box({ title, rows }) {
 
 function PdiSheet({ form, counselor }) {
   const m = buildPrintModel(form);
+  const short = form.kind === 'short';
+  const facts = [...m.bar, ...(form.phone ? [['Phone', form.phone]] : []), ...(form.email ? [['Email', form.email]] : [])];
+  const checklist = m.checked.length > 0 && <div className="box list"><h2>Problem Checklist (checked only)</h2><div className="chips">{m.checked.map((c) => <span className="chip" key={c}>{c}</span>)}</div></div>;
   return (
     <>
-      <div className="top"><h1>Personal Data Inventory{form.kind === 'short' ? ' (short)' : ''} — {m.name}</h1>
+      <div className="top"><h1>Personal Data Inventory{short ? ' (short)' : ''} — {m.name}</h1>
         <div className="meta">Grace Community Church · Counseling<br />Submitted {day(form.submittedAt)} · Counselor: {counselor}</div></div>
-      <div className="box idbar"><h2>Personal Identification</h2>
-        {[...m.bar, ...(form.phone ? [['Phone', form.phone]] : []), ...(form.email ? [['Email', form.email]] : [])].map(([k, v]) => <span key={k}><i>{k}</i> {v}</span>)}
-      </div>
-      <div className="grid2"><Box title="Marriage & Family Information" rows={m.family} /><Box title="Health · Spiritual · Entertainment" rows={m.life} /></div>
-      {m.checked.length > 0 && <div className="box list"><h2>Problem Checklist (checked only)</h2><div className="chips">{m.checked.map((c) => <span className="chip" key={c}>{c}</span>)}</div></div>}
-      <div className="flow">{m.flow.map((g) => (
+      {facts.length > 0 && <div className="box idbar"><h2>Personal Identification</h2>{facts.map(([k, v]) => <span key={k}><i>{k}</i> {v}</span>)}</div>}
+      {!short && <div className="grid2"><Box title="Marriage & Family Information" rows={m.family} /><Box title="Health · Spiritual · Entertainment" rows={m.life} /></div>}
+      {!short && checklist}
+      <div className={`flow${short ? ' one' : ''}`}>{m.flow.map((g) => (
         <section key={g.tag}><h3>{g.tag}</h3>{g.items.map(([id, q, a]) => <div className="qa" key={id}><p className="ask">{q}</p><p className="a">{a}</p></div>)}</section>
       ))}</div>
+      {short && checklist}
     </>
   );
 }

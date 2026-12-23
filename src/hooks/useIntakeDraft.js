@@ -13,8 +13,10 @@ const SLOW_MS = 8000;
  *
  * One write at a time, only the changed fields. save() resolves only when everything typed before the
  * call is confirmed written, including a write that was already on its way; otherwise it throws.
+ *
+ * `prefill` = answers to fill in for them where there is none yet, e.g. { name }.
  */
-export function useIntakeDraft(base, prefillName) {
+export function useIntakeDraft(base, prefill) {
   const [draft, setDraft] = useState(null);      // { answers, page }
   const [state, setState] = useState('loading');
   const [tries, setTries] = useState(0);
@@ -32,16 +34,17 @@ export function useIntakeDraft(base, prefillName) {
       const answers = { ...(saved.answers || {}) };
       const isNew = !s.exists();
       mine.current = { keys: new Set(), page: false, version: 0, done: 0, running: null, isNew };
-      if (!answers.name && prefillName) {
-        answers.name = prefillName;
+      for (const [id, value] of Object.entries(prefill || {})) {
+        if (answers[id] || !value) continue;
+        answers[id] = value;
         // On screen but not in the saved copy yet, so Submit has to write it. A new draft saves it anyway.
-        if (!isNew) { mine.current.keys.add('name'); mine.current.version = 1; }
+        if (!isNew) { mine.current.keys.add(id); mine.current.version = 1; }
       }
       latest.current = { answers, page: saved.page || '' };
       setDraft(latest.current); setState('saved');
     }).catch(() => live && setState('loadfail'));
     return () => { live = false; };
-  // prefillName only matters for the first load
+  // prefill only matters for the first load
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, tries]);
 

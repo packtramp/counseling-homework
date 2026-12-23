@@ -32,7 +32,7 @@ const FLOW_FIRST = 'What brings you here';
 export function buildPrintModel({ kind, answers }) {
   const asked = askedFields(kind, answers).filter(({ field }) => answers[field.id] != null && answers[field.id] !== '');
   const has = new Set(asked.map(({ field }) => field.id));
-  const used = new Set(['name', 'checklist', 'checklistOther']);
+  const used = new Set(['name', 'phone', 'email', 'checklist', 'checklistOther']);
   const val = (id) => (Array.isArray(answers[id]) ? answers[id].join(', ') : String(answers[id]));
   const rows = (defs) => defs.map(([label, ...ids]) => {
     const mine = ids.filter((id) => has.has(id));

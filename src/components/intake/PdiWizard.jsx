@@ -82,11 +82,14 @@ function Review({ kind, answers, ctx, onOpen }) {
 
 const SAVE_WORDS = { saving: 'Saving…', saved: 'Saved', offline: 'Not saved yet. Check your connection.' };
 
-/** The Personal Data Inventory, a few questions at a time. Full = 6 named steps, Short = 2. */
-export default function PdiWizard({ base, status, hold, onLeave }) {
+/** The Personal Data Inventory, a few questions at a time. Full = 6 named steps, Short = 3. */
+export default function PdiWizard({ base, status, user, profile, hold, onLeave }) {
   const { kind, sendId } = status.forms.pdi;
   const ctx = useMemo(() => ({ kind, prefilled: !!status.prefill?.name }), [kind, status.prefill?.name]);
-  const { draft, state, update, save, retry } = useIntakeDraft(base, status.prefill?.name);
+  const { draft, state, update, save, retry } = useIntakeDraft(base, {
+    name: status.prefill?.name,
+    ...(kind === 'short' && { phone: status.prefill?.phone || profile?.phone, email: status.prefill?.email || user?.email }),
+  });
   // The saved spot belongs to one send, so Full opened after Short starts at its own welcome page.
   const [begun, setBegun] = useState(false);
   const [finished, setFinished] = useState(false);
@@ -154,7 +157,7 @@ export default function PdiWizard({ base, status, hold, onLeave }) {
           <h1>{resuming ? 'Welcome back.' : "Let's start with your story."}</h1>
           <p className="lede">A few questions so your counselor can help well. It only asks what applies to
             you, and it saves as you go — you can stop and come back anytime.</p>
-          <p className="lede small">{kind === 'short' ? '2 short steps, about 3 minutes.' : '6 short steps, about 8–12 minutes.'}</p>
+          <p className="lede small">{names.length} short steps, about {kind === 'short' ? '3' : '8–12'} minutes.</p>
           <ol className="steplist">{names.map((n, k) => <li key={n}><b>{k + 1}</b>{n}</li>)}</ol>
         </div></main>
         <div className="nav"><div className="nav-inner">

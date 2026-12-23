@@ -64,3 +64,6 @@
   .pv.measure .flow, .pv.measure .consent { column-count: 2; column-gap: 2em; column-rule: 1px solid #e3e9e5; line-height: 1.24; }
   .pv.measure .flow section:first-child h3, .pv.measure .consent section:first-child h3 { margin-top: 0; }
 }
+
+/* Short PDI: three answers read better down the page than split in columns. Last, so it wins. */
+.pv .flow.one { column-count: 1; margin-bottom: .8em; }

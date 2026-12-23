@@ -48,7 +48,7 @@ export const SECTIONS = [
     {id:'occupation',type:'text',label:'Occupation',help:'Optional.'},
   ]},
   {page:'you',tag:'Personal Identification', fields:[
-    {id:'marital',type:'radio',label:'Marital Status',options:['Single','Dating','Married','Separated','Divorced','Widowed'],help:(a,ctx)=>ctx?.kind==='short'?'':'This decides what we ask next.'},
+    {id:'marital',type:'radio',label:'Marital Status',options:['Single','Dating','Married','Separated','Divorced','Widowed'],help:'This decides what we ask next.'},
   ]},
   // Roby 10/14: EVERY status answers "Have you ever been" first; each box checked gets how many / when / what happened.
   {page:'rel',tag:'Relationship history', fields:[
@@ -206,16 +206,34 @@ export const SECTIONS = [
 ];
 
 /* ---------- full / short ---------- */
-/** Short PDI = About you + What brings you here + the checklist (Roby 12/23). */
-const SHORT_STEPS = [0, 2];
+/**
+ * Short PDI (Roby 12/23) = who they are, the 3 main questions, and an optional checklist. Its questions
+ * ARE the Full PDI's (same ids, same wording), so the answers are already there if Full is sent later.
+ * Page keys match Full's too, so a spot saved before this definition still opens.
+ */
+const same = (id, extra) => ({ ...SECTIONS.flatMap((s) => s.fields).find((f) => f.id === id), ...extra });
+/** Asked only in Short. Full shows the counselor the phone and email from the invite or waiver. */
+const CONTACT = [{id:'phone',type:'tel',label:'Cell phone'},{id:'email',type:'email',label:'Email'}];
+const SHORT_STEP_NAMES = ['Your details','What brings you here','Problem checklist (optional)'];
+const SHORT_STEP_OF = {you:0, issue:1,issue2:1, checklist:2};
+const SHORT_SECTIONS = [
+  {page:'you',tag:'Your details', fields:[same('name'), ...CONTACT]},
+  {page:'issue',tag:'What brings you here', fields:[same('problem')]},
+  {page:'issue2',tag:'What brings you here', fields:[same('doneAbout')]},
+  {page:'issue2',tag:'What brings you here', fields:[same('wantUsToDo')]},
+  {page:'checklist',tag:'Problem checklist', fields:[
+    same('checklist',{optional:true,help:'Optional. Tick any that fit, or just tap Continue.'}),
+    same('checklistOther'),
+  ]},
+];
 export const PDI_KINDS = ['full', 'short'];
-const stepsFor = (kind) => (kind === 'short' ? SHORT_STEPS : STEP_NAMES.map((_, i) => i));
-export const stepNames = (kind) => stepsFor(kind).map((i) => STEP_NAMES[i]);
-export const sectionsFor = (kind) => SECTIONS.filter((s) => stepsFor(kind).includes(STEP_OF[s.page]));
+export const stepNames = (kind) => (kind === 'short' ? SHORT_STEP_NAMES : STEP_NAMES);
+export const sectionsFor = (kind) => (kind === 'short' ? SHORT_SECTIONS : SECTIONS);
+const stepOf = (kind, page) => (kind === 'short' ? SHORT_STEP_OF : STEP_OF)[page];
 
 /** Labels, help and option lists may be functions of the answers so far. */
 export const resolve = (v, answers, ctx) => (typeof v === 'function' ? v(answers, ctx) : v);
-export const isRequired = (f) => !OPTIONAL.has(f.id);
+export const isRequired = (f) => !f.optional && !OPTIONAL.has(f.id);
 const isBlank = (v) => v == null || (Array.isArray(v) ? v.length === 0 : String(v).trim() === '');
 
 export const visibleFields = (section, answers) =>
@@ -228,7 +246,7 @@ export function visiblePages(kind, answers) {
     if (!visibleFields(section, answers).length) continue;
     const last = pages[pages.length - 1];
     if (last && last.page === section.page) last.sections.push(section);
-    else pages.push({ page: section.page, step: stepsFor(kind).indexOf(STEP_OF[section.page]), sections: [section] });
+    else pages.push({ page: section.page, step: stepOf(kind, section.page), sections: [section] });
   }
   return pages;
 }
@@ -267,7 +285,7 @@ const MAX_TEXT = 8000;
 /** Server side: keep only real questions, real choices and sane lengths. Unknown keys are dropped. */
 export function cleanAnswers(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
-  const fields = SECTIONS.flatMap((s) => s.fields);
+  const fields = [...SECTIONS.flatMap((s) => s.fields), ...CONTACT];
   const out = {};
   for (const f of fields) {
     const v = src[f.id];
