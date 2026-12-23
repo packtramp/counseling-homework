@@ -27,8 +27,13 @@
     display:flex;flex-direction:column;-webkit-font-smoothing:antialiased}
   .sandbanner{background:var(--sand-bg);color:var(--sand);font-size:.8rem;font-weight:600;
     text-align:center;padding:6px 14px;letter-spacing:.02em}
-  .progress{height:5px;background:var(--line);flex:0 0 auto}
-  .progress > i{display:block;height:100%;width:0;background:var(--accent);transition:width .35s ease}
+  .steps{display:flex;gap:5px;padding:12px 18px 0;width:100%;max-width:636px;margin:0 auto;flex:0 0 auto}
+  .steps span{flex:1;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+  .steps span > i{display:block;height:100%;background:var(--accent)}
+  textarea.tall{min-height:min(340px,42vh)}
+  .steplist{list-style:none;padding:0;margin:20px 0 0;display:grid;gap:9px}
+  .steplist li{display:flex;align-items:center;gap:11px;font-weight:600}
+  .steplist b{width:26px;height:26px;border-radius:50%;background:var(--accent-soft);color:var(--accent-ink);display:grid;place-items:center;font-size:.85rem}
   main{flex:1;display:flex;justify-content:center;align-items:flex-start;padding:26px 18px 120px}
   .card{width:100%;max-width:600px;margin-block:auto}
   .step-tag{font-family:Spectral,serif;font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;
@@ -92,7 +97,7 @@
 </head>
 <body>
   <div class="sandbanner">PREVIEW for review · nothing is sent or saved anywhere but this browser · <a href="/intake/flow" style="color:inherit">how it decides</a> · <a href="#" style="color:inherit" onclick="try{localStorage.removeItem(KEY);localStorage.removeItem(KEY+`-i`)}catch(e){};location.reload();return false">start over</a></div>
-  <div class="progress"><i id="bar"></i></div>
+  <div class="steps" id="bar" role="img"></div>
   <main><div class="card" id="card"></div></main>
   <div class="nav"><div class="nav-inner">
     <button class="btn ghost" id="back">Back</button>
@@ -127,6 +132,9 @@ const CHECKLIST = ['Abuse','Anger','Anxiety','Apathy','Bitterness','Children','C
  'Sex','Sexual Sin','Suicide (thoughts of)','Time Wasting','Other'];
 
 /* ---------- schema ---------- */
+/* The 6 named steps people see (Roby 12/23). Several small pages can belong to one step. */
+const STEP_NAMES = ['About you','Relationships','What brings you here','Family & health','Spiritual life','Money & time'];
+const STEP_OF = {you:0, rel:1,spouse:1,spouse2:1, issue:2,issue2:2,checklist:2, family:3,health:3,health2:3,health3:3, church:4,faith:4, money:5};
 const SECTIONS = [
   {special:'welcome'},
   {page:'you',tag:'Personal Identification', fields:[
@@ -219,10 +227,12 @@ const SECTIONS = [
   ]},
 
   {page:'issue',tag:'What brings you here', fields:[
-    {id:'problem',type:'textarea',label:'What is your problem? (What brings you here?)'},
+    {id:'problem',type:'textarea',tall:true,label:'What is your problem? (What brings you here?)'},
+  ]},
+  {page:'issue2',tag:'What brings you here', fields:[
     {id:'doneAbout',type:'textarea',label:'What have you done about the problem?'},
   ]},
-  {page:'issue',tag:'What brings you here', fields:[
+  {page:'issue2',tag:'What brings you here', fields:[
     {id:'wantUsToDo',type:'textarea',label:'What do you want us to do?'},
     {id:'anythingElse',type:'textarea',label:'Is there any other information we should know?',help:'Optional.'},
   ]},
@@ -260,7 +270,7 @@ const SECTIONS = [
     {id:'alcohol',type:'text',label:'Do you drink alcoholic beverages? How often and how much?'},
     {id:'smoke',type:'text',label:'Do you smoke? How often and how much?'},
   ]},
-  {page:'health2',tag:'Health Information', fields:[
+  {page:'health3',tag:'Health Information', fields:[
     {id:'upsets',type:'textarea',label:"Briefly describe any severe emotional upsets you've had"},
     {id:'seenCounselor',type:'radio',label:'Have you ever seen a psychiatrist or counselor?',options:['Yes','No']},
     {id:'dsm',type:'text',label:'Any diagnosis given? And the date of your last visit?',showIf:a=>a.seenCounselor==='Yes'},
@@ -275,18 +285,18 @@ const SECTIONS = [
     {id:'isMember',type:'radio',label:'Are you a member?',options:['Yes','No'],showIf:a=>a.attendChurch==='Yes'},
     {id:'attendance',type:'radio',label:'Church attendance per month',options:['0','1','2','3','4','5','6','7','8','9','10+'],showIf:a=>a.attendChurch==='Yes'},
   ]},
-  {page:'church',tag:'Spiritual', fields:[
+  {page:'faith',tag:'Spiritual', fields:[
     {id:'believeGod',type:'radio',label:'Do you believe in God?',options:['Yes','No','Unsure']},
     {id:'christian',type:'radio',label:'Are you a Christian?',options:['Yes','No','Unsure']},
     {id:'pray',type:'radio',label:'Do you pray?',options:SCALE},
     {id:'readBible',type:'radio',label:'How often do you read the Bible?',options:SCALE},
   ]},
-  {page:'last',tag:'Spiritual', fields:[
+  {page:'faith',tag:'Spiritual', fields:[
     {id:'religiousChanges',type:'textarea',label:'Explain recent changes in your religious life, if any'},
     {id:'testimony',type:'textarea',label:'Briefly, your testimony of salvation',help:'Optional.'},
   ]},
 
-  {page:'last',tag:'Money & time', fields:[
+  {page:'money',tag:'Money & time', fields:[
     {id:'debt',type:'radio',label:'Do you have significant debt?',options:['Yes','No']},
     {id:'debtAmount',type:'text',label:'If yes, about how much?',showIf:a=>a.debt==='Yes'},
     {id:'moneyStruggle',type:'radio',label:'Is money a source of struggle in your life?',options:['Yes','No']},
@@ -335,7 +345,12 @@ function render(){
   clampIndex();
   const step=STEPS[i];
   const v=vis(); const vIndex=v.indexOf(step);
-  bar.style.width = step.special==='welcome'?'4%' : ((vIndex)/(v.length-1)*100)+'%';
+  // each bar = one step; it fills page by page, so finishing its last page fills it
+  const cur = step.special ? (step.special==='welcome'?0:6) : STEP_OF[step.page];
+  const mine = v.filter(p=>p.page&&STEP_OF[p.page]===cur);
+  const part = step.special ? 0 : (mine.indexOf(step)+.5)/mine.length;
+  bar.innerHTML = STEP_NAMES.map((n,k)=>`<span><i style="width:${k<cur?100:k===cur?part*100:0}%"></i></span>`).join('');
+  bar.setAttribute('aria-label', cur<6?`Step ${cur+1} of 6: ${STEP_NAMES[cur]}`:'All 6 steps finished');
   card.innerHTML='';
 
   if(step.special==='welcome'){
@@ -343,7 +358,8 @@ function render(){
       <h1 class="welcome">Let's start with your story.</h1>
       <p class="welcome-lede">A few questions so your counselor can help well. It only asks what applies to
       you, and it saves as you go — you can stop and come back anytime.</p>
-      <p class="welcome-lede" style="font-size:.95rem">Takes about 8–12 minutes.</p>`;
+      <p class="welcome-lede" style="font-size:.95rem">6 short steps, about 8–12 minutes.</p>
+      <ol class="steplist">${STEP_NAMES.map((n,k)=>`<li><b>${k+1}</b>${esc(n)}</li>`).join('')}</ol>`;
     backBtn.style.visibility='hidden'; nextBtn.textContent='Begin'; countEl.textContent='';
     return;
   }
@@ -363,8 +379,9 @@ function render(){
   nextBtn.style.visibility='visible';
   backBtn.style.visibility = vIndex>0 ? 'visible':'hidden';
   nextBtn.textContent='Continue';
-  countEl.textContent=`${vIndex} of ${v.length-2}`;
-  let lastTag='';
+  countEl.textContent=`Step ${cur+1} of 6`;
+  card.insertAdjacentHTML('beforeend',`<p class="step-tag">Step ${cur+1} · ${esc(STEP_NAMES[cur])}</p>`);
+  let lastTag=step.sections.filter(secVisible)[0].tag;
   step.sections.filter(secVisible).forEach(sec=>{
   if(sec.tag!==lastTag){ card.insertAdjacentHTML('beforeend',`<p class="step-tag">${esc(sec.tag)}</p>`); lastTag=sec.tag; }
   sec.fields.filter(fieldVisible).forEach(f=>{
@@ -374,7 +391,7 @@ function render(){
     const L = typeof f.label==='function' ? f.label(answers) : f.label;
     if(f.type==='textarea'){
       wrap.innerHTML=`<label class="qlabel" for="${f.id}">${esc(L)}${reqMark(f)}</label>${opt}
-        <textarea id="${f.id}">${esc(answers[f.id]||'')}</textarea>`;
+        <textarea id="${f.id}" class="${f.tall?'tall':''}">${esc(answers[f.id]||'')}</textarea>`;
       wrap.querySelector('textarea').oninput=e=>{answers[f.id]=e.target.value;save();};
     } else if(f.type==='radio'||f.type==='checkbox'){
       const multi=f.type==='checkbox';
