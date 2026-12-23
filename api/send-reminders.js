@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { zonedParts, zonedTodayStr, safeTz, DAY_ROLLOVER_HOUR, rollForBucket } from './_lib/tz.js';
 import { runDailyChores } from './_lib/dailyChores.js';
 import { resolveReminderPrefs } from './_lib/reminderPrefs.js';
+import { runIntakeReminders } from './_lib/intakeServer.js';
 
 // Allow extra time — the 3am-local tick also runs the nightly seal pass.
 export const config = { maxDuration: 60 };
@@ -954,6 +955,14 @@ export default async function handler(req, res) {
       if (chores.ran) console.log('Daily chores:', JSON.stringify(chores));
     } catch (choreErr) {
       console.error('Daily chores error:', choreErr.message);
+    }
+
+    // Unfinished intake forms: 3-day reminder to the person, 7-day heads-up to the counselor (daytime only).
+    try {
+      const intake = await runIntakeReminders(db, { now, centralHour: centralZ.hour });
+      if (intake.remind || intake.headsUp || intake.done) console.log('Intake reminders:', JSON.stringify(intake));
+    } catch (intakeErr) {
+      console.error('Intake reminders error:', intakeErr.message);
     }
 
 

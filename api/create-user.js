@@ -1,6 +1,8 @@
 import admin from 'firebase-admin';
 import { Resend } from 'resend';
 import { emailKey, isLikelyEmail, copySelfData } from './_lib/counselorInvite.js';
+import { isIntakeAction, handleIntake, markAwaitingFirstLogin, onInviteAccepted } from './_lib/intakeServer.js';
+import { readTicks, anyTicked } from './_lib/intakeLogic.js';
 
 // Initialize Firebase Admin if not already done
 if (!admin.apps.length) {
@@ -93,6 +95,14 @@ async function handleProvision(req, res) {
       return res.status(403).json({ error: 'Counselee record points at a different user' });
     }
 
+    // The record above is written by the caller, so on its own it proves nothing about the
+    // TARGET. A login made by create-user has no profile yet; anyone who already has one is
+    // somebody's real account and can only be connected by accepting an invite themselves.
+    const target = await db.collection('users').doc(counseleeUid).get();
+    if (target.exists && target.data().counselorId !== callerUid) {
+      return res.status(403).json({ error: 'That person already has an account. Send them a request instead.' });
+    }
+
     // Strip anything privileged the client tried to send; the server sets those itself.
     const safeProfile = {};
     for (const [k, v] of Object.entries(profile)) {
@@ -127,6 +137,10 @@ async function handleProvision(req, res) {
     if (caller.exists && !caller.data().isCounselor) {
       await callerRef.update({ isCounselor: true });
     }
+
+    // The counselor gets one email the first time this person signs in.
+    try { await markAwaitingFirstLogin(db, callerUid, counseleeDocId, counseleeUid); }
+    catch (e) { console.error('first-login marker error:', e.message); }
 
     return res.status(200).json({ success: true, uid: counseleeUid });
   } catch (error) {
@@ -221,6 +235,9 @@ async function handleAcceptCounselorInvite(req, res) {
         migration = { skipped: 'copy-failed', copied: 0 };
       }
     }
+
+    try { await onInviteAccepted(db, counselorId, counseleeDocId, decoded.uid); }
+    catch (e) { console.error('intake on accept error:', e.message); }
 
     return res.status(200).json({ success: true, counselorId, migration });
   } catch (error) {
@@ -365,8 +382,13 @@ export default async function handler(req, res) {
   if (req.body?.action === 'lookup-email') return handleLookupEmail(req, res);
   if (req.body?.action === 'invite-existing') return handleInviteExisting(req, res);
   if (req.body?.action === 'decline-counselor-invite') return handleDeclineCounselorInvite(req, res);
+  if (isIntakeAction(req.body?.action)) {
+    const caller = await verifyCaller(req, res);
+    return caller && handleIntake(admin.firestore(), caller, req.body, res);
+  }
 
   const { email, password, counselorId, name } = req.body;
+  const hasForms = anyTicked(readTicks(req.body.intake)); // forms ticked with the invite: one email, one link
 
   if (!email || !password || !counselorId) {
     return res.status(400).json({ error: 'Missing required fields', received: { email: !!email, password: !!password, counselorId: !!counselorId } });
@@ -435,6 +457,7 @@ export default async function handler(req, res) {
                 <li><strong>Email:</strong> ${email}</li>
                 <li><strong>Temporary Password:</strong> ${password}</li>
               </ul>
+              ${hasForms ? `<p><strong>Before you meet:</strong> your counselor has some forms for you to fill out. Sign in here to start: <a href="https://counselinghomework.com/intake">counselinghomework.com/intake</a>. It saves as you go.</p>` : ''}
               <p>Please log in at <a href="https://counselinghomework.com">counselinghomework.com</a> and change your password in Account Settings.</p>
               <p><strong>Reminders:</strong> Once you log in for the first time, email and text (SMS) homework reminders will turn on automatically. If you'd rather not receive them, you can turn off email and/or text reminders anytime in <strong>Account Settings</strong>.</p>
               <p>If you have any questions, please contact your counselor.</p>
