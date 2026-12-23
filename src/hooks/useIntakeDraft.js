@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../config/firebase';
+import { changedKeys, writeDraft } from '../utils/intakeDraftWrite';
 
 const PAUSE_MS = 800;
 const SLOW_MS = 8000;
@@ -9,14 +10,18 @@ const SLOW_MS = 8000;
  * Answers + autosave, straight to the person's own draft document (no server function).
  * state: 'loading' | 'loadfail' | 'saved' | 'saving' | 'offline'. Nothing is written until the saved copy
  * has been read, so a bad connection can never replace real answers with a blank form.
+ *
+ * One write at a time, only the changed fields. save() resolves only when everything typed before the
+ * call is confirmed written, including a write that was already on its way; otherwise it throws.
  */
 export function useIntakeDraft(base, prefillName) {
   const [draft, setDraft] = useState(null);      // { answers, page }
   const [state, setState] = useState('loading');
   const [tries, setTries] = useState(0);
   const latest = useRef(null);
-  const dirty = useRef(false);
   const timer = useRef(null);
+  // What this tab still has to write. `version` counts changes; `done` is the last one confirmed written.
+  const mine = useRef(null);
   const path = `${base}/draft`;
 
   useEffect(() => {
@@ -25,7 +30,13 @@ export function useIntakeDraft(base, prefillName) {
       if (!live) return;
       const saved = s.data() || {};
       const answers = { ...(saved.answers || {}) };
-      if (!answers.name && prefillName) answers.name = prefillName;
+      const isNew = !s.exists();
+      mine.current = { keys: new Set(), page: false, version: 0, done: 0, running: null, isNew };
+      if (!answers.name && prefillName) {
+        answers.name = prefillName;
+        // On screen but not in the saved copy yet, so Submit has to write it. A new draft saves it anyway.
+        if (!isNew) { mine.current.keys.add('name'); mine.current.version = 1; }
+      }
       latest.current = { answers, page: saved.page || '' };
       setDraft(latest.current); setState('saved');
     }).catch(() => live && setState('loadfail'));
@@ -34,26 +45,43 @@ export function useIntakeDraft(base, prefillName) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, tries]);
 
+  /** Start one write of everything changed so far. Only called when no other write is running. */
+  const write = useCallback(() => {
+    const m = mine.current;
+    const { version, keys, page: moved, isNew } = m;
+    const { answers, page } = latest.current;
+    m.keys = new Set(); m.page = false;
+    m.running = writeDraft(db, path, { answers, keys: [...keys], page: moved ? page : null, fullPage: page, isNew })
+      .then(() => {
+        m.done = version; m.isNew = false;
+        if (m.done === m.version) setState('saved');
+      }, (e) => {
+        keys.forEach((k) => m.keys.add(k)); m.page ||= moved;   // still ours to write next time
+        setState('offline');
+        throw e;
+      })
+      .finally(() => { m.running = null; });
+    return m.running;
+  }, [path]);
+
   const save = useCallback(async () => {
     clearTimeout(timer.current);
-    if (!dirty.current) return;
-    dirty.current = false;
-    setState('saving');
-    const writing = latest.current;
+    const m = mine.current;
+    if (!m) return;
+    const want = m.version;
+    if (m.done >= want) return;
+    setState((s) => (s === 'offline' ? s : 'saving'));
+    const written = (async () => { while (m.done < want) await (m.running || write()); })();
+    written.catch(() => { /* a late failure after "slow": already on screen, and retried */ });
     let slow;
     try {
       // Offline, a Firestore write waits instead of failing. Say so, rather than look saved.
-      await Promise.race([
-        setDoc(doc(db, path), { ...writing, updatedAt: serverTimestamp() }),
-        new Promise((_, reject) => { slow = setTimeout(() => reject(new Error('slow')), SLOW_MS); }),
-      ]);
-      if (!dirty.current) setState('saved');
+      await Promise.race([written, new Promise((_, reject) => { slow = setTimeout(() => reject(new Error('slow')), SLOW_MS); })]);
     } catch (e) {
-      dirty.current = true;
       setState('offline');
       throw e;
     } finally { clearTimeout(slow); }
-  }, [path]);
+  }, [write]);
 
   const saveSoon = useCallback((ms) => {
     clearTimeout(timer.current);
@@ -61,8 +89,11 @@ export function useIntakeDraft(base, prefillName) {
   }, [save]);
 
   const update = useCallback((change, now = false) => {
-    latest.current = { ...latest.current, ...change };
-    dirty.current = true;
+    const m = mine.current, was = latest.current;
+    latest.current = { ...was, ...change };
+    if (change.answers) changedKeys(was.answers, change.answers).forEach((k) => m.keys.add(k));
+    if (change.page !== undefined) m.page = true;
+    m.version++;
     setDraft(latest.current);
     setState((s) => (s === 'offline' ? s : 'saving')); // never say Saved about something that isn't yet
     saveSoon(now ? 0 : PAUSE_MS);

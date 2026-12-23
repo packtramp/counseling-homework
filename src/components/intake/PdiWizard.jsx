@@ -126,9 +126,12 @@ export default function PdiWizard({ base, status, hold, onLeave }) {
   const change = (field, value) => update({ answers: applyAnswer(answers, field, value) });
   const submit = async () => {
     if (missingRequired(kind, answers).length) { setErr('Please answer the questions listed at the top first.'); window.scrollTo(0, 0); return; }
-    setBusy(true); setErr(''); hold('pdi');
-    try { await save(); await intakeApi('intake-submit'); setFinished(true); window.scrollTo(0, 0); }
-    catch (e) { hold(null); setErr(e.message === 'slow' ? "Your answers haven't saved yet. Check your connection and try again." : e.message); }
+    setBusy(true); setErr('');
+    // The server files the SAVED answers, so nothing is sent until the latest ones are confirmed saved.
+    try { await save(); } catch { setErr("Your answers haven't saved yet. Check your connection and try again."); setBusy(false); return; }
+    hold('pdi');
+    try { await intakeApi('intake-submit'); setFinished(true); window.scrollTo(0, 0); }
+    catch (e) { hold(null); setErr(e.message); }
     finally { setBusy(false); }
   };
 

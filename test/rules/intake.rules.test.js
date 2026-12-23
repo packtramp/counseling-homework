@@ -6,6 +6,7 @@ import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebas
 import { readFileSync } from 'node:fs';
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, collectionGroup, getDocs, query, where, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { buildActiveLink } from '../../src/utils/partnerLinks.js';
+import { writeDraft } from '../../src/utils/intakeDraftWrite.js';
 
 let env;
 const C = 'counselorAAA', C2 = 'counselorBBB';
@@ -83,6 +84,17 @@ describe('saving a draft', () => {
     await assertSucceeds(setDoc(doc(as(P), at('draft')), draft()));
     await seed((db) => deleteDoc(doc(db, at('draft'))));
     await assertSucceeds(setDoc(doc(as(P), at('draft')), draft()));
+  });
+  it('the app\'s own save (changed answers only) fits the rules, and leaves the other answers alone', async () => {
+    const save = (x) => writeDraft(as(P), at('draft'), { answers: { age: '31', issue2: 'b' }, keys: ['age'], page: null, ...x });
+    await assertSucceeds(save());
+    await assertSucceeds(save({ keys: [], page: 's1:rel' }));
+    await assertSucceeds(save({ isNew: true, fullPage: 'x' }));          // another tab created it first
+    const now = (await getDoc(doc(as(P), at('draft')))).data();
+    if (now.answers.problem !== 'private' || now.answers.age !== '31' || now.answers.issue2 || now.page !== 's1:rel') throw new Error(JSON.stringify(now));
+    await seed((db) => deleteDoc(doc(db, at('draft'))));
+    await assertSucceeds(save({ answers: {}, keys: [], page: 's1:you', fullPage: 's1:you', isNew: true }));
+    await assertFails(writeDraft(as(C), at('draft'), { answers: { age: '1' }, keys: ['age'], page: null }));
   });
   it('nobody else can', async () => {
     for (const uid of [C, ...OTHERS]) await assertFails(setDoc(doc(as(uid), at('draft')), draft()));
