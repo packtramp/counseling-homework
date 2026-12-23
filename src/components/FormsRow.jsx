@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { db } from '../config/firebase';
-import { anyTicked, canSend, formsRowText, formStates } from '../../api/_lib/intakeLogic.js';
+import { anyTicked, canSend, formsRowText, formStates, needsOldPdi } from '../../api/_lib/intakeLogic.js';
 import { intakeApi, shortDate } from '../utils/intakeApi';
 import IntakeTicks from './IntakeTicks';
 
@@ -43,7 +43,17 @@ export default function FormsRow({ counselorId, counselee }) {
 
   const status = docs[`${base}/status`];
   const progress = docs[`${base}/progress`];
-  const forms = formStates(status, progress);
+  // Forms sent before the server kept a pointer to an earlier submitted PDI: ask the submitted doc itself.
+  const askOld = needsOldPdi(status);
+  useEffect(() => {
+    if (!askOld) return undefined;
+    let live = true;
+    getDoc(doc(db, `${base}/pdi`)).then((s) => live && setDocs((d) => ({ ...d, [`${base}/pdi`]: s.data() || null })))
+      .catch((e) => console.error('intake', 'pdi', e.code));
+    return () => { live = false; };
+  }, [base, askOld]);
+  const oldPdi = docs[`${base}/pdi`];
+  const forms = formStates(status, progress, oldPdi);
   const connected = counselee.uid || counselee.invitePending;
   const left = canSend(status?.forms);
 
@@ -62,7 +72,7 @@ export default function FormsRow({ counselorId, counselee }) {
   return (
     <>
       <button type="button" className="forms-row" aria-haspopup="dialog" onClick={() => { setOpen(true); setMsg({ text: '', bad: false }); }}>
-        <span className="forms-row-text"><strong>Forms:</strong> {status === undefined ? '…' : formsRowText(status, progress)}</span>
+        <span className="forms-row-text"><strong>Forms:</strong> {status === undefined ? '…' : formsRowText(status, progress, oldPdi)}</span>
         <span className="forms-row-chevron" aria-hidden="true">›</span>
       </button>
       {open && (
@@ -75,8 +85,8 @@ export default function FormsRow({ counselorId, counselee }) {
                 <div className="forms-item" key={f.id}>
                   <div className="forms-item-top"><strong>{f.name}</strong><span className={`forms-pill ${f.state}`}>{f.state}</span></div>
                   <p>{detail(f)}</p>
-                  {f.state === 'done' && buttons(f.id === 'pdi' ? 'pdi' : f.form.docId)}
-                  {[...(f.form.history || [])].reverse().map((h) => <div key={h.docId}><p>Signed earlier, {shortDate(h.doneAt)}</p>{buttons(h.docId)}</div>)}
+                  {f.state === 'done' && buttons(f.form.docId)}
+                  {f.id === 'waiver' && [...(f.form.history || [])].reverse().map((h) => <div key={h.docId}><p>Signed earlier, {shortDate(h.doneAt)}</p>{buttons(h.docId)}</div>)}
                 </div>
               ))}
               {!connected ? <p className="forms-none">Set up their login first (Activate Login), then you can send forms.</p>

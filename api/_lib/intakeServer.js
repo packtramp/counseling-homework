@@ -235,8 +235,10 @@ async function submit(db, caller, _body, mail) {
   const { cid, ceid } = await myIntake(db, caller);
   const statusRef = intakeRef(db, cid, ceid, 'status');
   const draftRef = intakeRef(db, cid, ceid, 'draft');
+  const pdiRef = intakeRef(db, cid, ceid, 'pdi');
+  const keepAs = `pdi_${newRef()}`;
   await db.runTransaction(async (tx) => {
-    const [status, draft] = await Promise.all([tx.get(statusRef), tx.get(draftRef)]);
+    const [status, draft, old] = await Promise.all([tx.get(statusRef), tx.get(draftRef), tx.get(pdiRef)]);
     const pdi = status.data()?.forms?.pdi;
     if (!pdi || pdi.state === 'done') throw new Refuse(409, 'These answers were already sent.');
     const answers = cleanAnswers(draft.data()?.answers);
@@ -247,11 +249,18 @@ async function submit(db, caller, _body, mail) {
     const contact = short ? { name: text(answers.name, 120), phone: text(answers.phone, 40), email: text(answers.email, 200) } : status.data().prefill;
     if (short && !isLikelyEmail(contact.email)) throw new Refuse(400, 'Please check your email address on the first screen.');
     const now = Timestamp.now();
-    tx.set(intakeRef(db, cid, ceid, 'pdi'), {
+    // An earlier submission (Short) is kept whole under its own id: in Full they may have reworded or
+    // emptied an answer. Goes by the doc itself, so forms sent before history was kept are covered too.
+    const history = (pdi.history || []).filter((h) => h.docId !== 'pdi');
+    if (old.exists) {
+      tx.create(intakeRef(db, cid, ceid, keepAs), old.data());
+      history.push({ docId: keepAs, kind: old.data().kind, doneAt: old.data().submittedAt });
+    }
+    tx.set(pdiRef, {
       kind: pdi.kind, answers: submittedAnswers(pdi.kind, answers), submittedAt: now,
       phone: contact?.phone || '', email: contact?.email || '',
     });
-    tx.update(statusRef, { 'forms.pdi.state': 'done', 'forms.pdi.doneAt': now, ...(short && { prefill: contact }) });
+    tx.update(statusRef, { 'forms.pdi.state': 'done', 'forms.pdi.doneAt': now, ...(history.length && { 'forms.pdi.history': history }), ...(short && { prefill: contact }) });
     // A Short PDI keeps its draft so Full, sent later, opens filled in. After Full it has no more use.
     if (pdi.kind === 'full') tx.delete(draftRef);
   });

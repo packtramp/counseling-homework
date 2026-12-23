@@ -6,7 +6,8 @@
  *   status       server-written. What was sent, what is done, which emails went out.
  *   draft        the person's answers while they type. Only they can read or write it.
  *   progress     which step they are on ("3 of 6", or "2 of 3" for Short). They write it, the counselor reads it. No answers.
- *   pdi          the submitted answers. Server-written; nobody can edit it.
+ *   pdi          the latest submitted answers. Server-written; nobody can edit it.
+ *   pdi_<ref>    an earlier submission (Short, then Full), kept whole when a newer one came in. Same rules.
  *   waiver_<ref> a signed waiver. Server-written once; nobody can edit it.
  */
 import { CONSENT_VERSION } from './consentText.js';
@@ -39,6 +40,9 @@ export function canSend(forms = {}) {
 /** Every waiver this person has signed so far, oldest first, once the current one is about to be replaced. */
 const waiverHistory = (w) => (!w ? [] : [...(w.history || []), ...(w.docId ? [{ docId: w.docId, version: w.version, doneAt: w.doneAt }] : [])]);
 
+/** Same for a submitted PDI. Until a newer one is submitted its answers are still in `pdi`. */
+const pdiHistory = (p) => (!p ? [] : [...(p.history || []), ...(p.state === 'done' ? [{ docId: 'pdi', kind: p.kind, doneAt: p.doneAt }] : [])]);
+
 /**
  * Work out the new `forms` map for a send. Throws a plain message if there is nothing new to send.
  * Short then Full later is allowed (their short answers stay filled in). While a PDI is unfinished
@@ -54,7 +58,11 @@ export function planSend(forms = {}, ticks, { sendId, at }) {
     next.waiver = { state: 'sent', version: CONSENT_VERSION, sendId, sentAt: at, ...(history.length && { history }) };
     added = true;
   }
-  if (ticks.pdi && ok[ticks.pdi]) { next.pdi = { state: 'sent', kind: ticks.pdi, sendId, sentAt: at }; added = true; }
+  if (ticks.pdi && ok[ticks.pdi]) {
+    const history = pdiHistory(forms.pdi);
+    next.pdi = { state: 'sent', kind: ticks.pdi, sendId, sentAt: at, ...(history.length && { history }) };
+    added = true;
+  }
   if (!added) throw new Error('Those forms were already sent.');
   return next;
 }
@@ -87,8 +95,16 @@ export function dueEmails(status, nowMs) {
   return due;
 }
 
-/** sent / started / done for each form, plus the short words for the counselor's "Forms" row. */
-export function formStates(status, progress) {
+const pdiName = (kind) => (kind === 'short' ? 'Short PDI' : 'Full PDI');
+const pdiOut = (status) => isOut(status?.forms?.pdi);
+/** True when only the submitted PDI doc can say whether an earlier one exists (sent before history was kept). */
+export const needsOldPdi = (status) => pdiOut(status) && !status.forms.pdi.history?.length;
+
+/**
+ * sent / started / done for each form, plus the short words for the counselor's "Forms" row. An earlier
+ * submitted PDI is listed above the newer one. `oldPdi` = the submitted PDI doc, when needsOldPdi.
+ */
+export function formStates(status, progress, oldPdi) {
   const { waiver, pdi } = status?.forms || {};
   const out = [];
   if (waiver) {
@@ -100,12 +116,15 @@ export function formStates(status, progress) {
     const state = pdi.state === 'done' ? 'done' : started ? 'started' : 'sent';
     const steps = stepNames(pdi.kind).length;
     const step = Math.min(steps, Math.max(1, Number(progress?.step) || 1));
+    const earlier = needsOldPdi(status) && oldPdi ? [{ docId: 'pdi', kind: oldPdi.kind, doneAt: oldPdi.submittedAt }] : pdi.history || [];
+    // The row names the earlier one only while the newer one is still out.
+    for (const h of earlier) out.push({ id: `earlier_${h.docId}`, name: pdiName(h.kind), state: 'done', form: h, short: pdiOut(status) ? `${pdiName(h.kind)} done` : '' });
     out.push({
-      id: 'pdi', name: pdi.kind === 'short' ? 'Short PDI' : 'Full PDI', state, form: pdi,
+      id: 'pdi', name: pdiName(pdi.kind), state, form: { ...pdi, docId: 'pdi' },
       step: state === 'started' ? `${step} of ${steps}` : '',
-      short: `PDI ${state === 'started' ? `${step} of ${steps}` : state}`,
+      short: `${earlier.length && pdiOut(status) ? pdiName(pdi.kind) : 'PDI'} ${state === 'started' ? `${step} of ${steps}` : state}`,
     });
   }
   return out;
 }
-export const formsRowText = (status, progress) => formStates(status, progress).map((f) => f.short).join(', ') || 'none sent';
+export const formsRowText = (...args) => formStates(...args).map((f) => f.short).filter(Boolean).join(', ') || 'none sent';

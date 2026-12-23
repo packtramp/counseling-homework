@@ -171,6 +171,51 @@ describe('submitting answers', () => {
   });
 });
 
+describe('Full sent after a submitted Short', () => {
+  const fileShort = async () => {
+    await send({ pdi: 'short' });
+    const answers = filled('short', { name: 'Pat Test', phone: '5555550199', email: mail('pat'), checklist: ['Anger', 'Other'], checklistOther: 'typed in short' });
+    await at('draft').set({ answers, page: '' });
+    expect((await submit()).code).toBe(200);
+    return read('pdi');
+  };
+  // In Full they reword one answer and empty another: the first version must not be lost.
+  const fileFull = async (short) => {
+    await at('draft').set({ answers: filled('full', { ...short.answers, marital: 'Married', problem: 'Reworded', checklist: ['Anger'], checklistOther: '' }), page: '' });
+    expect((await submit()).code).toBe(200);
+  };
+  const bothKept = async (short) => {
+    const { pdi } = (await read('status')).forms;
+    expect(pdi).toMatchObject({ kind: 'full', state: 'done' });
+    expect(pdi.history).toHaveLength(1);
+    const [h] = pdi.history;
+    expect(h).toMatchObject({ kind: 'short', docId: expect.stringMatching(/^pdi_\w+$/) });
+    expect(h.doneAt.toMillis()).toBe(short.submittedAt.toMillis());
+    expect(await read(h.docId)).toEqual(short);
+    expect(await read('pdi')).toMatchObject({ kind: 'full', answers: { problem: 'Reworded' } });
+  };
+  it('stays listed while Full is out, and is kept whole once Full is in', async () => {
+    const short = await fileShort();
+    expect((await send({ pdi: 'full' })).code).toBe(200);
+    expect((await read('status')).forms.pdi).toMatchObject({ kind: 'full', state: 'sent', history: [{ docId: 'pdi', kind: 'short' }] });
+    expect(await read('pdi')).toEqual(short);
+    await fileFull(short); await bothKept(short);
+  });
+  it('is kept too when Full was sent before the pointer existed', async () => {
+    const short = await fileShort();
+    await send({ pdi: 'full' });
+    await at('status').update({ 'forms.pdi.history': admin.firestore.FieldValue.delete() });
+    await fileFull(short); await bothKept(short);
+  });
+  it('a first Full has no history and no extra copy', async () => {
+    await send({ pdi: 'full' });
+    await at('draft').set({ answers: filled('full'), page: '' });
+    expect((await submit()).code).toBe(200);
+    expect((await read('status')).forms.pdi.history).toBeUndefined();
+    expect((await at('x').parent.get()).docs.map((d) => d.id).sort()).toEqual(['pdi', 'status']);
+  });
+});
+
 describe('counselor emails, each once', () => {
   it('"finished" only when everything sent is done, and never with an answer in it', async () => {
     await send({ waiver: true, pdi: 'short' });

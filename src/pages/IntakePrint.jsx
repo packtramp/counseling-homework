@@ -89,7 +89,7 @@ export default function IntakePrint() {
 
   const back = () => navigate(`/?counselee=${counseleeId}`);
   if (form === undefined) return <div className="loading">Loading...</div>;
-  const sheet = form && (docId === 'pdi' ? <PdiSheet form={form} counselor={userProfile?.name || ''} /> : <WaiverSheet form={form} />);
+  const sheet = form && (docId.startsWith('pdi') ? <PdiSheet form={form} counselor={userProfile?.name || ''} /> : <WaiverSheet form={form} />);
   return (
     <div className="pv-page">
       <div className="pv-bar"><button onClick={back}>&larr; Back</button>{form && <button onClick={() => window.print()}>Print</button>}</div>

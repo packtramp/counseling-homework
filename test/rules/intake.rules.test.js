@@ -20,7 +20,7 @@ const at = (id, c = C, e = ce) => `counselors/${c}/counselees/${e}/intake/${id}`
 const as = (uid) => env.authenticatedContext(uid, { email: `robdorsett+${uid}@gmail.com`, email_verified: true }).firestore();
 const out = () => env.unauthenticatedContext().firestore();
 const OTHERS = [C2, P2, S, READER, AP];
-const DOCS = ['status', 'draft', 'progress', 'pdi', 'waiver_AB12'];
+const DOCS = ['status', 'draft', 'progress', 'pdi', 'pdi_CD34', 'waiver_AB12'];
 const draft = (x = {}) => ({ answers: { name: 'Test' }, page: 's1:you', updatedAt: serverTimestamp(), ...x });
 const progress = (x = {}) => ({ pdiFor: 's1', step: 2, updatedAt: serverTimestamp(), ...x });
 const seed = (fn) => env.withSecurityRulesDisabled((ctx) => fn(ctx.firestore()));
@@ -45,6 +45,7 @@ beforeEach(async () => {
     await setDoc(doc(db, at('draft')), { answers: { problem: 'private' }, page: 's1:issue' });
     await setDoc(doc(db, at('progress')), { pdiFor: 's1', step: 1 });
     await setDoc(doc(db, at('pdi')), { kind: 'short', answers: { problem: 'private' } });
+    await setDoc(doc(db, at('pdi_CD34')), { kind: 'short', answers: { problem: 'earlier' } });
     await setDoc(doc(db, at('waiver_AB12')), { signerUid: P, signedAt: Timestamp.fromMillis(1), signature: 'x', version: 'v' });
     await setDoc(doc(db, `intakeQueue/${C}_${ce}`), { counselorId: C, counseleeDocId: ce });
     const l = buildActiveLink({ reader: { uid: READER, name: 'R', email: 'robdorsett+r@gmail.com' }, counselorId: C, counselorName: 'C', counselee: { id: ce, name: 'P' }, notes: true });
@@ -131,11 +132,12 @@ describe('what the server recorded cannot be faked or changed', () => {
     await assertFails(updateDoc(doc(db, at('status')), { uid }));
     await assertFails(setDoc(doc(db, at('status')), { uid, forms: {} }));
     await assertFails(updateDoc(doc(db, at('pdi')), { answers: { problem: 'changed' } }));
+    await assertFails(setDoc(doc(db, at('pdi_CD34')), { kind: 'short', answers: { problem: 'changed' } }));
     await assertFails(updateDoc(doc(db, at('waiver_AB12')), { signedAt: serverTimestamp() }));
     await assertFails(setDoc(doc(db, at('waiver_AB12')), { signerUid: P, signedAt: serverTimestamp() }));
     await assertFails(setDoc(doc(db, at('waiver_NEW')), { signerUid: P, signedAt: serverTimestamp(), signature: 'x' }));
     await assertFails(setDoc(doc(db, at('anything')), { x: 1 }));
-    for (const d of ['status', 'pdi', 'waiver_AB12']) await assertFails(deleteDoc(doc(db, at(d))));
+    for (const d of ['status', 'pdi', 'pdi_CD34', 'waiver_AB12']) await assertFails(deleteDoc(doc(db, at(d))));
   });
   it('a counselor cannot plant a status in another counselor\'s record', async () => {
     await assertFails(setDoc(doc(as(C2), at('status')), { uid: C2 }));

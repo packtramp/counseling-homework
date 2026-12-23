@@ -173,6 +173,14 @@ describe('tick boxes', () => {
     expect(two.waiver).toEqual(signed.waiver);
     expect(canSend({ pdi: { kind: 'full', state: 'done' } })).toMatchObject({ short: false, full: false });
   });
+  it('sending full after short keeps a pointer to the submitted short one', () => {
+    const forms = { pdi: { kind: 'short', state: 'done', sendId: 's1', doneAt: 'D1' } };
+    const history = [{ docId: 'pdi', kind: 'short', doneAt: 'D1' }];
+    const full = send(forms, { pdi: 'full' });
+    expect(full.pdi).toEqual({ kind: 'full', state: 'sent', sendId: 's2', sentAt: at, history });
+    expect(send(full, { pdi: 'short' }, 's3').pdi).toMatchObject({ kind: 'short', state: 'sent', history }); // switched before it was finished
+    expect(send({ pdi: { kind: 'short', state: 'sent' } }, { pdi: 'full' }).pdi.history).toBeUndefined();   // nothing was submitted
+  });
   it('a waiver signed on old wording can be sent again', () => {
     expect(canSend({ waiver: { state: 'done', version: 'old' } }).waiver).toBe(true);
     expect(canSend({ waiver: { state: 'sent', version: 'old' } }).waiver).toBe(false);
@@ -218,6 +226,18 @@ describe('the counselor\'s Forms row', () => {
     const short = { forms: { pdi: { state: 'sent', kind: 'short', sendId: 'a' } } };
     expect(formsRowText(short, { pdiFor: 'a', step: 2 })).toBe('PDI 2 of 3');
     expect(formStates(short, { pdiFor: 'a', step: 9 })[0]).toMatchObject({ name: 'Short PDI', step: '3 of 3' });
+  });
+  it('lists a submitted short PDI above the full one that is still out', () => {
+    const pdi = { ...forms.pdi, history: [{ docId: 'pdi', kind: 'short', doneAt: 'D' }] };
+    const say = (f, p, old) => formsRowText({ forms: { waiver: forms.waiver, pdi: f } }, p, old);
+    expect(say(pdi)).toBe('Waiver done, Short PDI done, Full PDI sent');
+    expect(say(pdi, { pdiFor: 'a', step: 2 })).toBe('Waiver done, Short PDI done, Full PDI 2 of 6');
+    expect(say({ ...pdi, state: 'done' })).toBe('Waiver done, PDI done');
+    // sent before the pointer existed: the submitted doc itself says so
+    const old = { kind: 'short', submittedAt: 'D' };
+    expect(say(forms.pdi, null, old)).toBe('Waiver done, Short PDI done, Full PDI sent');
+    expect(formStates({ forms: { pdi } }, null, old).map((f) => [f.name, f.state])).toEqual([['Short PDI', 'done'], ['Full PDI', 'sent']]);
+    expect(say({ ...forms.pdi, state: 'done' }, null, old)).toBe('Waiver done, PDI done');
   });
   it('ignores progress from an earlier send and silly step numbers', () => {
     expect(formsRowText({ forms }, { pdiFor: 'old', step: 5 })).toBe('Waiver done, PDI sent');
