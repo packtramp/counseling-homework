@@ -35,6 +35,9 @@ export function canSend(forms = {}) {
   };
 }
 
+/** Every waiver this person has signed so far, oldest first, once the current one is about to be replaced. */
+const waiverHistory = (w) => (!w ? [] : [...(w.history || []), ...(w.docId ? [{ docId: w.docId, version: w.version, doneAt: w.doneAt }] : [])]);
+
 /**
  * Work out the new `forms` map for a send. Throws a plain message if there is nothing new to send.
  * Short then Full later is allowed (their short answers stay filled in). While a PDI is unfinished
@@ -44,7 +47,12 @@ export function planSend(forms = {}, ticks, { sendId, at }) {
   const ok = canSend(forms);
   const next = { ...forms };
   let added = false;
-  if (ticks.waiver && ok.waiver) { next.waiver = { state: 'sent', version: CONSENT_VERSION, sendId, sentAt: at }; added = true; }
+  if (ticks.waiver && ok.waiver) {
+    // Only a signed waiver can be sent again. Keep a pointer to it: a signed waiver is never lost.
+    const history = waiverHistory(forms.waiver);
+    next.waiver = { state: 'sent', version: CONSENT_VERSION, sendId, sentAt: at, ...(history.length && { history }) };
+    added = true;
+  }
   if (ticks.pdi && ok[ticks.pdi]) { next.pdi = { state: 'sent', kind: ticks.pdi, sendId, sentAt: at }; added = true; }
   if (!added) throw new Error('Those forms were already sent.');
   return next;

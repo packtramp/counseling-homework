@@ -9,6 +9,7 @@ import { cleanAnswers, missingRequired, submittedAnswers } from './intakeSchema.
 import { CONSENT_SECTIONS, CONSENT_VERSION, CONSENT_AGREEMENT } from './consentText.js';
 import { readTicks, anyTicked, planSend, allDone, dueEmails } from './intakeLogic.js';
 import { sendIntakeMail } from './intakeMail.js';
+import { hasInk } from './signaturePng.js';
 import { emailKey, isLikelyEmail } from './counselorInvite.js';
 
 const { FieldValue, Timestamp } = admin.firestore;
@@ -173,8 +174,6 @@ async function myIntake(db, caller) {
   return { cid, ceid, status };
 }
 
-const PNG = /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/;
-
 async function sign(db, caller, body, mail) {
   const { cid, ceid } = await myIntake(db, caller);
   const contact = { name: text(body.name, 120), phone: text(body.phone, 40), email: text(body.email, 200) };
@@ -182,7 +181,7 @@ async function sign(db, caller, body, mail) {
   if (body.agreed !== true) throw new Refuse(400, 'Please check the agreement box first.');
   if (body.version !== CONSENT_VERSION) throw new Refuse(409, 'The consent wording was updated. Reload the page and read it again.');
   const signature = String(body.signature || '');
-  if (signature.length > 400000 || !PNG.test(signature)) throw new Refuse(400, 'Please sign in the box before continuing.');
+  if (signature.length > 400000 || !hasInk(signature)) throw new Refuse(400, 'Please sign in the box before continuing.');
 
   const statusRef = intakeRef(db, cid, ceid, 'status');
   const refId = newRef();
