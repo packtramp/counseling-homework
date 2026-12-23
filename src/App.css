@@ -5924,6 +5924,7 @@ button.counselor-check-indicator.clickable-check:active {
 
   .a-contact-actions {
     flex-direction: row;
+    flex-wrap: wrap;
     justify-content: flex-end;
   }
 }
@@ -9204,3 +9205,38 @@ button.counselor-check-indicator.clickable-check:active {
 .session-end-clear { background: none; border: none; font-size: 1rem; line-height: 1; color: var(--color-text-secondary, #718096); cursor: pointer; padding: 0 0.2rem; }
 .session-tile-ended { font-size: 0.72rem; color: var(--color-text-secondary, #718096); white-space: nowrap; }
 .session-ended-line { font-size: 0.8rem; color: var(--color-text-secondary, #718096); margin: 0 0 0.4rem; }
+
+/* Intake forms (12/23/26): the counselor's slim "Forms" row, its sheet, and the tick boxes */
+.forms-row { display: flex; align-items: center; gap: 0.5rem; width: 100%; min-height: 44px; margin: 0 0 0.75rem; padding: 0.5rem 0.75rem; background: white; color: var(--color-text); border: 1px solid var(--color-border); border-radius: var(--radius-lg); font-size: 0.9rem; font-weight: 400; text-align: left; }
+.forms-row:hover { background: var(--color-primary-bg); }
+.forms-row.mine { background: var(--color-warning-bg); border-color: var(--color-warning); }
+.forms-row-text { flex: 1; min-width: 0; }
+.forms-row-chevron { font-size: 1.4rem; line-height: 1; color: var(--color-text-muted); }
+.forms-sheet-back { position: fixed; inset: 0; z-index: 1100; background: rgba(0,0,0,0.45); display: flex; align-items: center; justify-content: center; }
+.forms-sheet { display: flex; flex-direction: column; width: 100%; max-width: 480px; max-height: 88vh; background: white; border-radius: var(--radius-xl); overflow: hidden; text-align: left; }
+.forms-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.6rem 1rem; border-bottom: 1px solid var(--color-border); }
+.forms-sheet-head h2 { margin: 0; font-size: 1.05rem; min-width: 0; overflow-wrap: anywhere; }
+.forms-sheet-head button, .forms-item-btns .plain { background: var(--color-border); color: var(--color-text); }
+.forms-sheet-body { padding: 0.9rem 1rem calc(1rem + env(safe-area-inset-bottom, 0px)); overflow-y: auto; }
+.forms-none { margin: 0 0 0.9rem; font-size: 0.9rem; color: var(--color-text-muted); }
+.forms-item { padding: 0.65rem 0; border-bottom: 1px solid var(--color-border); }
+.forms-item p { margin: 0.15rem 0 0; font-size: 0.85rem; color: var(--color-text-muted); }
+.forms-item-top { display: flex; align-items: center; justify-content: space-between; }
+.forms-item-btns { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
+.forms-item-btns button { flex: 1; min-height: 42px; }
+.forms-pill { padding: 0.1rem 0.6rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600; background: var(--color-border); color: var(--color-text-secondary); }
+.forms-pill.started { background: var(--color-warning-light); color: #92400e; }
+.forms-pill.done { background: var(--color-success-light); color: var(--color-success-darker); }
+.forms-send { padding-top: 0.9rem; }
+.forms-send h3 { margin: 0 0 0.4rem; font-size: 0.95rem; }
+.forms-send-btn { width: 100%; min-height: 44px; margin: 0.6rem 0; }
+.intake-ticks { border: 0; margin: 0; padding: 0; min-width: 0; }
+.intake-ticks legend { padding: 0; font-size: 0.85rem; font-weight: 600; }
+.intake-tick { display: flex; align-items: center; gap: 0.7rem; min-height: 44px; padding: 0.3rem 0; cursor: pointer; font-size: 0.95rem; }
+.intake-tick input { width: 20px; height: 20px; margin: 0; flex: none; }
+.intake-tick small { display: block; font-size: 0.78rem; color: var(--color-text-muted); }
+.intake-tick.off { opacity: 0.55; cursor: default; }
+@media (max-width: 640px) {
+  .forms-sheet { max-width: none; max-height: none; height: 100%; border-radius: 0; }
+}
+.add-form-ticks { font-size: 0.9rem; }

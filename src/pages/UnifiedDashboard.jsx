@@ -33,6 +33,11 @@ import { isLikelyEmail } from '../../api/_lib/counselorInvite.js';
 import PartnersPanel from '../components/PartnersPanel';
 import PartnerReadView from '../components/PartnerReadView';
 import { endSessionPatch } from '../utils/sessionEnd';
+import FormsRow from '../components/FormsRow';
+import IntakeTicks from '../components/IntakeTicks';
+import MyFormsBanner from '../components/MyFormsBanner';
+import { anyTicked } from '../../api/_lib/intakeLogic.js';
+import { intakeApi } from '../utils/intakeApi';
 
 // Helper to read/write URL params for state persistence
 const getUrlParams = () => new URLSearchParams(window.location.search);
@@ -115,6 +120,8 @@ export default function UnifiedDashboard() {
   const [showAddMenu, setShowAddMenu] = useState(false);
   const [newCounselee, setNewCounselee] = useState({ name: '', email: '', phone: '', password: '' });
   const [formError, setFormError] = useState('');
+  // Forms ticked on the add form (waiver / full / short PDI). None ticked = the invite as it always was.
+  const [inviteForms, setInviteForms] = useState({ waiver: false, pdi: null });
   // + Counselee email box: does this person already have an account? (11/23)
   // { status: 'idle' | 'checking' | 'found' | 'none', name, alreadyYours, hasOtherCounselor, isSelf }
   const [emailLookup, setEmailLookup] = useState({ status: 'idle' });
@@ -1546,6 +1553,19 @@ export default function UnifiedDashboard() {
     return () => { cancelled = true; clearTimeout(t); };
   }, [newCounselee.email, showAddForm]);
 
+  // Forms ticked on the add form, sent once the person is really added.
+  const sendInviteForms = async (counseleeDocId, notify) => {
+    if (!anyTicked(inviteForms)) return;
+    setInviteForms({ waiver: false, pdi: null });
+    try {
+      const r = await intakeApi('intake-send', { counseleeDocId, ...inviteForms, notify });
+      if (notify && !r.emailed) showToast("Added, but the forms email didn't go out. Ask them to sign in.", '#d69e2e');
+    } catch (err) {
+      // The person is already added; only the forms are left, and their page can send those.
+      showToast(`Added, but the forms weren't sent: ${err.message} Open their page and tap Forms.`, '#e53e3e');
+    }
+  };
+
   // "Send": the email belongs to an existing account — create the card, then ask
   // the server to send the request. Nothing is connected until they Accept.
   const handleSendCounselorRequest = async () => {
@@ -1583,6 +1603,7 @@ export default function UnifiedDashboard() {
         const err = await r.json().catch(() => ({}));
         throw new Error(err.error || 'Could not send the request');
       }
+      await sendInviteForms(counseleeRef.id, true);
       setNewCounselee({ name: '', email: '', phone: '', password: '' });
       setEmailLookup({ status: 'idle' });
       setShowAddForm(false);
@@ -1618,6 +1639,7 @@ export default function UnifiedDashboard() {
 
     try {
       let uid = null;
+      let welcomeEmailed = false;
 
       // Only create Firebase Auth account if email is provided
       if (hasEmail) {
@@ -1632,7 +1654,8 @@ export default function UnifiedDashboard() {
             email: newCounselee.email,
             password: newCounselee.password,
             counselorId: user.uid,
-            name: newCounselee.name
+            name: newCounselee.name,
+            intake: inviteForms
           })
         });
 
@@ -1641,6 +1664,7 @@ export default function UnifiedDashboard() {
           throw new Error(data.message || data.error || 'Failed to create account');
         }
         uid = data.uid;
+        welcomeEmailed = data.emailSent === true;
       }
 
       // Default reminder schedule: 9am, 3pm, 8pm every day
@@ -1709,7 +1733,10 @@ export default function UnifiedDashboard() {
           const e = await provRes.json().catch(() => ({}));
           throw new Error(e.error || 'Failed to set up the counselee account');
         }
+        // The welcome email already carries the link; only send a second one if it failed.
+        await sendInviteForms(counseleeRef.id, !welcomeEmailed);
       }
+      setInviteForms({ waiver: false, pdi: null });
 
       setNewCounselee({ name: '', email: '', phone: '', password: '' });
       setShowAddForm(false);
@@ -2599,6 +2626,7 @@ export default function UnifiedDashboard() {
               </button>
             </div>
           </div>
+          <FormsRow key={selectedCounselee.id} counselorId={user.uid} counselee={selectedCounselee} />
           {selectedCounselee.uid && (
             <div className="a-encouragement-row">
               {renderSendButtons(selectedCounselee.uid)}
@@ -2876,6 +2904,7 @@ export default function UnifiedDashboard() {
         {/* "ME" SECTION */}
         <>
             <VacationBanner userProfile={userProfile} />
+            <MyFormsBanner userProfile={userProfile} />
             {pendingCounselorInvite && (
               <div className="counselor-invite-banner">
                 <p>
@@ -3169,6 +3198,9 @@ export default function UnifiedDashboard() {
                 {newCounselee.email.trim() && emailLookup.status !== 'found' && (
                   <input type="text" placeholder="Temp Password (min 6 chars)" value={newCounselee.password} onChange={(e) => setNewCounselee({ ...newCounselee, password: e.target.value })} required />
                 )}
+                {isLikelyEmail(newCounselee.email) && !(emailLookup.isSelf || emailLookup.alreadyYours || emailLookup.hasOtherCounselor) && (
+                  <div className="add-form-ticks"><strong>Forms to send with the invite</strong><IntakeTicks value={inviteForms} onChange={setInviteForms} /></div>
+                )}
                 {formError && <div className="error">{formError}</div>}
                 <div className="form-buttons">
                   <button type="submit" disabled={formLoading || emailLookup.status === 'checking' || (emailLookup.status === 'found' && (emailLookup.isSelf || emailLookup.alreadyYours || emailLookup.hasOtherCounselor))}>
@@ -3176,7 +3208,7 @@ export default function UnifiedDashboard() {
                       ? (formLoading ? 'Sending…' : 'Send')
                       : (formLoading ? 'Creating...' : 'Add')}
                   </button>
-                  <button type="button" onClick={() => { setShowAddForm(false); setFormError(''); setEmailLookup({ status: 'idle' }); }}>Cancel</button>
+                  <button type="button" onClick={() => { setShowAddForm(false); setFormError(''); setEmailLookup({ status: 'idle' }); setInviteForms({ waiver: false, pdi: null }); }}>Cancel</button>
                 </div>
               </form>
             )}
