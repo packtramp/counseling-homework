@@ -4,6 +4,8 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 // https://vite.dev/config/
 export default defineConfig({
+  // Local testing only: test/e2e/api-server.mjs runs the api/ functions against the emulators.
+  server: process.env.API_PROXY ? { proxy: { '^/api/(?!_lib)': process.env.API_PROXY } } : undefined,
   plugins: [
     react(),
     VitePWA({
